@@ -72,7 +72,7 @@ Tools compiled into the Docker image and invoked via Temporal activities (Python
 | **ffuf** | Fast web fuzzer — directories, parameters, vhosts | [ffuf/ffuf](https://github.com/ffuf/ffuf) |
 | **dirsearch** | Web path discovery (Python) | pip (pipx-isolated) |
 | **feroxbuster** v2.11.0 | Recursive web content discovery (Rust) | [epi052/feroxbuster](https://github.com/epi052/feroxbuster) |
-| **GooFuzz** v1.2.6 | Google-dork based fuzzer | [m3n0sd0n4ld/GooFuzz](https://github.com/m3n0sd0n4ld/GooFuzz) |
+| **r3ngine dork engine** | Free SearXNG + xnldorker cascade; optional Serper/SerpApi/Brave | `reNgine.osint.dork_engine` |
 
 ---
 

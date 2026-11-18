@@ -139,6 +139,12 @@ export interface ApiVaultSettings {
   wpscan_key?: string;
   projectdiscovery_key?: string;
   securitytrails_key?: string;
+  /** Optional paid upgrades for the custom dork engine. */
+  serper_key?: string;
+  serpapi_key?: string;
+  brave_search_key?: string;
+  google_cse_key?: string;
+  google_cse_cx?: string;
 }
 
 export interface ReportSettings {
@@ -584,6 +590,11 @@ export const useUpdateApiVault = (slug: string) => {
       formData.append('wpscan_key', data.wpscan_key || '');
       formData.append('key_projectdiscovery', data.projectdiscovery_key || '');
       formData.append('key_securitytrails', data.securitytrails_key || '');
+      formData.append('key_serper', data.serper_key || '');
+      formData.append('key_serpapi', data.serpapi_key || '');
+      formData.append('key_brave_search', data.brave_search_key || '');
+      formData.append('key_google_cse', data.google_cse_key || '');
+      formData.append('key_google_cse_cx', data.google_cse_cx || '');
 
       const response = await axios.post(`/scanEngine/${slug}/api_vault`, formData, {
         headers: {

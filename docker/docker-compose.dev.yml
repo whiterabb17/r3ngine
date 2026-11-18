@@ -86,6 +86,7 @@ services:
       - POSTGRES_HOST=${POSTGRES_HOST}
       - DJANGO_SUPERUSER_PASSWORD=${DJANGO_SUPERUSER_PASSWORD}
       - TOR_CONTROL_PASSWORD=${TOR_CONTROL_PASSWORD:-}
+      - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
     volumes:
       - ../web:/usr/src/app
       - ../frontend:/usr/src/app/frontend
@@ -183,6 +184,16 @@ services:
     image: r3ngine-ollama:latest
     volumes:
       - ollama_data:/root/.ollama
+    networks:
+      - r3ngine_network
+    restart: always
+
+  # Optional SearXNG for free dork cascade: COMPOSE_PROFILES=...,searxng
+  searxng:
+    profiles: ["searxng"]
+    image: docker.io/searxng/searxng:latest
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
     networks:
       - r3ngine_network
     restart: always
@@ -360,6 +371,7 @@ services:
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - NEO4J_PASSWORD=${NEO4J_PASSWORD}
       - TOR_CONTROL_PASSWORD=${TOR_CONTROL_PASSWORD:-}
+      - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
     depends_on:
       # Also what starts the job under `make devup`, which names its services.
       temporal-create-namespace:

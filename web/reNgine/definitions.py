@@ -1066,8 +1066,8 @@ DO NOT wrap the response in markdown code blocks like ```json ... ```. Return ON
 """
 
 
-# OSINT GooFuzz Path
-GOFUZZ_EXEC_PATH = '/usr/src/github/goofuzz/GooFuzz'
+# OSINT dork engine (GooFuzz removed in v3.8.0 — use reNgine.osint.dork_engine)
+DORK_ENGINE = 'dork_engine'
 
 # Auth Brute-Force Paths
 BRUTUS_EXEC_PATH = '/usr/local/bin/brutus'

@@ -47,8 +47,12 @@ export interface OsintConfig {
    * from the YAML. The form has no editor for them and writes them back unchanged.
    */
   custom_dork_rules: Record<string, unknown>[];
-  /** Extra dork runners on top of GoFuzz: dorks_hunter, xnldorker. */
+  /** Legacy extra runners (dorks_hunter); xnldorker is absorbed by dork_engine. */
   dork_engines: string[];
+  /** Custom dork engine settings (free SearXNG+xnldorker cascade by default). */
+  dork_engine_enabled: boolean;
+  dork_engine_max_queries: number;
+  dork_engine_free_cascade: boolean;
   /** Maximum documents the metainfo lookup inspects. */
   documents_limit: number;
   /** EmailFinder, part of the `emails` lookup. */
@@ -502,6 +506,9 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
       custom_dorks: [],
       custom_dork_rules: [],
       dork_engines: [],
+      dork_engine_enabled: true,
+      dork_engine_max_queries: 120,
+      dork_engine_free_cascade: true,
       documents_limit: 50,
       emailfinder: true,
       whatbreach: true,

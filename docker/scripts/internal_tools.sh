@@ -241,20 +241,8 @@ log "Acquiring shared-volume lock (${SHARED_LOCK})..."
         fi
     }
 
-    # GooFuzz — shell script, lives in shared volume
-    if [ ! -d /usr/src/github/goofuzz ]; then
-        log "  Installing GooFuzz..."
-        wget -q -O /tmp/GooFuzz.zip "https://github.com/m3n0sd0n4ld/GooFuzz/releases/download/1.2.6/GooFuzz.v.1.2.6.zip"
-        unzip -q /tmp/GooFuzz.zip -d /tmp/goofuzz_extract
-        mv /tmp/goofuzz_extract/GooFuzz.v.1.2.6 /usr/src/github/goofuzz
-        chmod +x /usr/src/github/goofuzz/GooFuzz
-        rm -rf /tmp/GooFuzz.zip /tmp/goofuzz_extract
-        log_done
-    else
-        log "  goofuzz already present."
-    fi
-    # Symlink is per-container — safe outside lock, but harmless here
-    ln -sf /usr/src/github/goofuzz/GooFuzz /usr/local/bin/GooFuzz 2>/dev/null || true
+    # GooFuzz removed in v3.8.0 — dorking uses reNgine.osint.dork_engine
+    # (SearXNG + xnldorker free cascade; optional paid SERP keys).
 
     # SpiderFoot
     if clone_repo spiderfoot https://github.com/smicallef/spiderfoot; then

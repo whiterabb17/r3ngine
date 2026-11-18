@@ -27,7 +27,11 @@ from dashboard.models import LLMConfig, LLMSettings
 from scanEngine.forms import *
 from scanEngine.forms import ConfigurationForm
 from scanEngine.models import *
-from dashboard.models import SpiderfootAPIKey, LinkedInCredentials, HunterIOAPIKey, WpScanAPIKey, ProjectDiscoveryAPIKey, SecurityTrailsAPIKey
+from dashboard.models import (
+    SpiderfootAPIKey, LinkedInCredentials, HunterIOAPIKey, WpScanAPIKey,
+    ProjectDiscoveryAPIKey, SecurityTrailsAPIKey,
+    SerperAPIKey, SerpApiAPIKey, BraveSearchAPIKey, GoogleCustomSearchCredential,
+)
 from reNgine.definitions import INTERNAL_ERROR_MESSAGE
 
 
@@ -1042,6 +1046,11 @@ def api_vault(request, slug):
         key_wpscan = _pick('key_wpscan', 'wpscan_key')
         key_projectdiscovery = _pick('key_projectdiscovery', 'projectdiscovery_key')
         key_securitytrails = _pick('key_securitytrails', 'securitytrails_key')
+        key_serper = _pick('key_serper', 'serper_key')
+        key_serpapi = _pick('key_serpapi', 'serpapi_key')
+        key_brave_search = _pick('key_brave_search', 'brave_search_key')
+        key_google_cse = _pick('key_google_cse', 'google_cse_key')
+        key_google_cse_cx = _pick('key_google_cse_cx', 'google_cse_cx')
 
         # Treat empty strings as "clear value" (fixes: unsetting defaults to last value).
         if key_openai is not None:
@@ -1151,6 +1160,34 @@ def api_vault(request, slug):
                 defaults={'key': key_securitytrails or ""}
             )
 
+        if key_serper is not None:
+            SerperAPIKey.objects.update_or_create(
+                id=1,
+                defaults={'key': key_serper or ""}
+            )
+
+        if key_serpapi is not None:
+            SerpApiAPIKey.objects.update_or_create(
+                id=1,
+                defaults={'key': key_serpapi or ""}
+            )
+
+        if key_brave_search is not None:
+            BraveSearchAPIKey.objects.update_or_create(
+                id=1,
+                defaults={'key': key_brave_search or ""}
+            )
+
+        if (key_google_cse is not None) or (key_google_cse_cx is not None):
+            existing_cse = GoogleCustomSearchCredential.objects.first()
+            GoogleCustomSearchCredential.objects.update_or_create(
+                id=1,
+                defaults={
+                    'key': key_google_cse if key_google_cse is not None else (existing_cse.key if existing_cse else ""),
+                    'cx': key_google_cse_cx if key_google_cse_cx is not None else (existing_cse.cx if existing_cse else ""),
+                }
+            )
+
         if linkedin_username is not None:
             LinkedInCredentials.objects.update_or_create(
                 id=1,
@@ -1203,6 +1240,11 @@ def api_vault(request, slug):
             'wpscan_key': WpScanAPIKey.objects.first().key if WpScanAPIKey.objects.exists() else "",
             'projectdiscovery_key': ProjectDiscoveryAPIKey.objects.first().key if ProjectDiscoveryAPIKey.objects.exists() else "",
             'securitytrails_key': get_securitytrails_key(),
+            'serper_key': SerperAPIKey.objects.first().key if SerperAPIKey.objects.exists() else "",
+            'serpapi_key': SerpApiAPIKey.objects.first().key if SerpApiAPIKey.objects.exists() else "",
+            'brave_search_key': BraveSearchAPIKey.objects.first().key if BraveSearchAPIKey.objects.exists() else "",
+            'google_cse_key': GoogleCustomSearchCredential.objects.first().key if GoogleCustomSearchCredential.objects.exists() else "",
+            'google_cse_cx': GoogleCustomSearchCredential.objects.first().cx if GoogleCustomSearchCredential.objects.exists() else "",
         })
 
     return render(request, 'dashboard/v3_index.html', context)

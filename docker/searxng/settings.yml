@@ -1,0 +1,23 @@
+# Minimal SearXNG config for r3ngine dork engine (JSON API enabled).
+# Enable with COMPOSE_PROFILES including "searxng".
+use_default_settings: true
+
+general:
+  instance_name: "r3ngine-searxng"
+  enable_metrics: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "ultrasecretkey_change_me_in_production_r3ngine"
+  limiter: false
+  image_proxy: false
+
+ui:
+  static_use_hash: true

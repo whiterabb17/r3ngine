@@ -37,7 +37,7 @@ import { useThemeTokens } from '../../../theme/useThemeTokens';
 import type { ApiErrorLike } from '../../../types/errors';
 
 /** API keys and credentials edited on the vault page; every value is a string. */
-type ApiVaultForm = Record<'netlas_key' | 'chaos_key' | 'shodan_key' | 'censys_key' | 'leaklookup_key' | 'hackerone_username' | 'hackerone_key' | 'acunetix_url' | 'acunetix_key' | 'linkedin_username' | 'linkedin_password' | 'hunterio_key' | 'wpscan_key' | 'projectdiscovery_key' | 'securitytrails_key', string>;
+type ApiVaultForm = Record<'netlas_key' | 'chaos_key' | 'shodan_key' | 'censys_key' | 'leaklookup_key' | 'hackerone_username' | 'hackerone_key' | 'acunetix_url' | 'acunetix_key' | 'linkedin_username' | 'linkedin_password' | 'hunterio_key' | 'wpscan_key' | 'projectdiscovery_key' | 'securitytrails_key' | 'serper_key' | 'serpapi_key' | 'brave_search_key' | 'google_cse_key' | 'google_cse_cx', string>;
 
 interface KeyFieldProps {
   label: string;
@@ -134,7 +134,12 @@ export const ApiVaultPage: React.FC = () => {
     hunterio_key: '',
     wpscan_key: '',
     projectdiscovery_key: '',
-    securitytrails_key: ''
+    securitytrails_key: '',
+    serper_key: '',
+    serpapi_key: '',
+    brave_search_key: '',
+    google_cse_key: '',
+    google_cse_cx: '',
   });
 
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
@@ -165,7 +170,12 @@ export const ApiVaultPage: React.FC = () => {
         hunterio_key: settings.hunterio_key || '',
         wpscan_key: settings.wpscan_key || '',
         projectdiscovery_key: settings.projectdiscovery_key || '',
-        securitytrails_key: settings.securitytrails_key || ''
+        securitytrails_key: settings.securitytrails_key || '',
+        serper_key: settings.serper_key || '',
+        serpapi_key: settings.serpapi_key || '',
+        brave_search_key: settings.brave_search_key || '',
+        google_cse_key: settings.google_cse_key || '',
+        google_cse_cx: settings.google_cse_cx || '',
       });
     }
   }, [settings]);
@@ -312,6 +322,54 @@ export const ApiVaultPage: React.FC = () => {
                   placeholder="Enter Hunter.io API Key"
                   icon={Zap}
                   url="https://hunter.io"
+                />
+                <Divider sx={{ my: 2, borderColor: 'divider' }} />
+                <Typography variant="caption" sx={{ color: 'text.secondary', mb: 2, display: 'block' }}>
+                  Optional paid upgrades for the custom dork engine. Without these keys, scans use the free
+                  SearXNG + xnldorker cascade.
+                </Typography>
+                <KeyField
+                  {...fieldState}
+                  label="SERPER"
+                  description="Optional Google SERP API for faster/higher-fidelity dorking."
+                  field="serper_key"
+                  placeholder="Enter Serper API Key"
+                  icon={Search}
+                  url="https://serper.dev"
+                />
+                <KeyField
+                  {...fieldState}
+                  label="SERPAPI"
+                  description="Optional multi-engine SERP API upgrade for dorking."
+                  field="serpapi_key"
+                  placeholder="Enter SerpApi Key"
+                  icon={Search}
+                  url="https://serpapi.com"
+                />
+                <KeyField
+                  {...fieldState}
+                  label="BRAVE SEARCH"
+                  description="Optional Brave Search API key for dorking."
+                  field="brave_search_key"
+                  placeholder="Enter Brave Search API Key"
+                  icon={Globe}
+                  url="https://brave.com/search/api/"
+                />
+                <KeyField
+                  {...fieldState}
+                  label="GOOGLE CSE KEY"
+                  description="Legacy Custom Search JSON API key (existing customers only; sunset 2027)."
+                  field="google_cse_key"
+                  placeholder="Enter Google CSE API Key"
+                  icon={Search}
+                />
+                <KeyField
+                  {...fieldState}
+                  label="GOOGLE CSE CX"
+                  description="Programmable Search Engine ID paired with the CSE key above."
+                  field="google_cse_cx"
+                  placeholder="Enter Search Engine CX"
+                  icon={Search}
                 />
               </Box>
             </TacticalPanel>

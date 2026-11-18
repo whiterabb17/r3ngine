@@ -197,6 +197,8 @@ services:
       - ASSESSMENT_COPILOT_URL=${ASSESSMENT_COPILOT_URL:-http://assessment-copilot:8091}
       - ASSESSMENT_OLLAMA_URL=${ASSESSMENT_OLLAMA_URL:-http://ollama:11434}
       - COPILOT_MODEL_DEFAULT=${COPILOT_MODEL_DEFAULT:-qwen2.5:7b-instruct}
+      # Optional SearXNG metasearch (profile "searxng"); dork engine falls back to xnldorker when down.
+      - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
     volumes:
       - ../web:/usr/src/app
       - ../frontend:/usr/src/app/frontend
@@ -401,6 +403,24 @@ services:
         reservations:
           memory: 2G
 
+  # Self-hosted SearXNG for the free dork-engine cascade (JSON API).
+  # Enable with COMPOSE_PROFILES=...,searxng. Scans work without it via xnldorker.
+  searxng:
+    profiles: ["searxng"]
+    image: docker.io/searxng/searxng:latest
+    restart: always
+    logging: *default-logging
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    networks:
+      - r3ngine_network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 128M
+
   # Assessment Copilot sidecar. Uses the shared `ollama` service (same image /
   # volume as AI Hub). Enable with COMPOSE_PROFILES=...,copilot or
   # `make install-copilot` / `make up-copilot` (starts ollama if it is down).
@@ -542,6 +562,7 @@ services:
       - ASSESSMENT_COPILOT_URL=${ASSESSMENT_COPILOT_URL:-http://assessment-copilot:8091}
       - ASSESSMENT_OLLAMA_URL=${ASSESSMENT_OLLAMA_URL:-http://ollama:11434}
       - COPILOT_MODEL_DEFAULT=${COPILOT_MODEL_DEFAULT:-qwen2.5:7b-instruct}
+      - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
     depends_on:
       temporal:
         condition: service_healthy

@@ -102,6 +102,18 @@ export const FORM_OWNED_KEYS: Readonly<Record<SectionKey | keyof GlobalConfig | 
     api_leaks: owned('porch_pirate', 'postleaks', 'swaggerspy'),
     domain_security: owned('spoofcheck'),
     github_analysis: owned('uses_tools', 'gato', 'github_orgs'),
+    dork_engine: owned(
+      'enabled',
+      'free_cascade',
+      'scrape_fallback',
+      'max_queries_per_scan',
+      'providers',
+      'consolidate',
+      'cache_ttl_hours',
+      'use_proxy_for_scrape',
+      'searxng_url',
+      'xnldorker_sources',
+    ),
   },
   amass_intel_discovery: owned('use_amass_config'),
   baddns: owned(),
@@ -292,6 +304,13 @@ export function serialiseConfigToYaml(config: EngineConfig, leftovers: Leftovers
       dorks: c.dorks,
       ...(customDorks.length > 0 ? { custom_dorks: customDorks } : {}),
       ...(c.dork_engines.length > 0 ? { dork_engines: c.dork_engines } : {}),
+      dork_engine: {
+        enabled: c.dork_engine_enabled,
+        free_cascade: c.dork_engine_free_cascade,
+        scrape_fallback: true,
+        max_queries_per_scan: c.dork_engine_max_queries,
+        providers: ['serper', 'serpapi', 'brave', 'google_cse', 'searxng', 'xnldorker'],
+      },
       documents_limit: c.documents_limit,
       emailfinder: c.emailfinder,
       // whatbreach: nested dict when download enabled, plain boolean otherwise
@@ -562,6 +581,7 @@ function osintToolSettings(r: YamlMapping): OsintToolSettings {
   const def = DEFAULT_ENGINE_CONFIG.osint.config;
   const apiLeaks = asMapping(r.api_leaks);
   const github = asMapping(r.github_analysis);
+  const dorkEngine = asMapping(r.dork_engine);
   // The backend runs GitHub analysis for any non-empty github_analysis mapping.
   const githubOn = Object.keys(github).length > 0;
   return {
@@ -569,6 +589,9 @@ function osintToolSettings(r: YamlMapping): OsintToolSettings {
     custom_dorks: asList(r.custom_dorks).filter(isString),
     custom_dork_rules: asList(r.custom_dorks).filter(isMapping),
     dork_engines: asList(r.dork_engines).filter(isString),
+    dork_engine_enabled: (dorkEngine.enabled as boolean) ?? def.dork_engine_enabled,
+    dork_engine_max_queries: Number(dorkEngine.max_queries_per_scan ?? def.dork_engine_max_queries) || def.dork_engine_max_queries,
+    dork_engine_free_cascade: (dorkEngine.free_cascade as boolean) ?? def.dork_engine_free_cascade,
     emailfinder: (r.emailfinder as boolean) ?? true,
     microsoft_recon: Boolean(r.microsoft_recon),
     misconfig: Boolean(r.misconfig),

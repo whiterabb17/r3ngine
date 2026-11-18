@@ -320,19 +320,22 @@ export const StartScanModal: React.FC<StartScanModalProps> = ({
                   }
                   label={
                     <Typography sx={{ color: tokens.text.primary, fontSize: '0.85rem', fontWeight: 600 }}>
-                      Custom Github Dorks
+                      Custom search dorks
                     </Typography>
                   }
                 />
 
                 {formData.customDorkSwitch && (
                   <>
-                    <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                      <Typography variant="caption" sx={{ color: tokens.text.secondary }}>
+                        Free cascade runs without paid keys. Autogenerate is capped at 120 queries.
+                      </Typography>
                       <Button
                         size="small"
-                        onClick={() => setFormData({ 
-                          ...formData, 
-                          customDorkTextarea: generateDorks(domainNames) 
+                        onClick={() => setFormData({
+                          ...formData,
+                          customDorkTextarea: generateDorks(domainNames, undefined, 120),
                         })}
                         startIcon={<Terminal size={14} />}
                         sx={{
@@ -351,13 +354,18 @@ export const StartScanModal: React.FC<StartScanModalProps> = ({
                       </Button>
                     </Box>
                     <TextField
-                      label="Github Dorks"
+                      label="Search dorks"
                       fullWidth
                       multiline
                       rows={4}
                       value={formData.customDorkTextarea}
                       onChange={(e) => setFormData({ ...formData, customDorkTextarea: e.target.value })}
                       placeholder="Enter custom dorks, one per line..."
+                      helperText={
+                        formData.customDorkTextarea
+                          ? `${formData.customDorkTextarea.split('\n').filter((l) => l.trim()).length} queries`
+                          : undefined
+                      }
                       sx={fieldStyles}
                     />
                   </>
