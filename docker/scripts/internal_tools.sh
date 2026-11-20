@@ -18,7 +18,8 @@
 #   - pipx venvs              → pipx list guard (per-container)
 #   - pip3 packages           → python3 -c "import" guard (per-container)
 #   - WPScan gem              → command -v guard (per-container)
-#   - Playwright              → [ -d ~/.cache/ms-playwright ] (per-container)
+#   - Playwright (system)     → baked in image for Aquatone/screenshots
+#   - xnldorker Playwright    → ensure_dork_engine_runtime.sh (entrypoint; tool pin)
 # =============================================================================
 
 set -euo pipefail
@@ -35,7 +36,7 @@ log_done()    { echo "[$(ts)] [internal_tools]   ↳ done."; }
 log_section "START"
 log "Deferred tool installer running (container: ${HOSTNAME:-unknown})."
 log "Per-container sections run freely; shared-volume section is serialised via flock."
-log "Note: Playwright Chromium is baked into the image (required at Django startup)."
+log "Note: system Playwright Chromium is baked into the image; xnldorker browsers are ensured at entrypoint."
 
 # =============================================================================
 # PER-CONTAINER SECTIONS — no locking needed
@@ -241,8 +242,8 @@ log "Acquiring shared-volume lock (${SHARED_LOCK})..."
         fi
     }
 
-    # GooFuzz removed in v3.8.0 — dorking uses reNgine.osint.dork_engine
-    # (SearXNG + xnldorker free cascade; optional paid SERP keys).
+    # Dorking: reNgine.osint.dork_engine (SearXNG + xnldorker). Runtime browsers
+    # for xnldorker are ensured by ensure_dork_engine_runtime.sh at entrypoint.
 
     # SpiderFoot
     if clone_repo spiderfoot https://github.com/smicallef/spiderfoot; then

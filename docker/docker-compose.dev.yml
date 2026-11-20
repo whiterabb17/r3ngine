@@ -101,6 +101,7 @@ services:
       #- plugins_data:/usr/src/app/plugins_data
       - ../secrets/certs/ca.crt:/usr/src/app/ca.crt:ro
       - ./web/entrypoint.sh:/usr/src/app/entrypoint.sh:ro
+      - ./scripts/ensure_dork_engine_runtime.sh:/usr/src/scripts/ensure_dork_engine_runtime.sh:ro
     ports:
       - "8000:8000"
       - "5173:5173"
@@ -390,6 +391,7 @@ services:
       - tool_config:/root/.config
       - static_volume:/usr/src/app/staticfiles/
       - ./temporal-python-orchestrator/entrypoint.sh:/usr/src/app/temporal-entrypoint.sh:ro
+      - ./scripts/ensure_dork_engine_runtime.sh:/usr/src/scripts/ensure_dork_engine_runtime.sh:ro
     networks:
       - r3ngine_network
     healthcheck:

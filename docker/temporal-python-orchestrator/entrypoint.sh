@@ -431,6 +431,26 @@ fi
 # echo "[entrypoint] Running Nuclei tag splitter..."
 # python3 /usr/src/scripts/nuclei_tag_splitter.py
 
+# Dork engine free cascade (SearXNG optional + xnldorker Playwright browsers).
+# Bind-mount first (dev), then image copy under /usr/src/scripts.
+_DORK_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_dork_engine_runtime.sh \
+  /usr/src/app/ensure_dork_engine_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _DORK_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_DORK_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_DORK_ENSURE"
+  ensure_dork_engine_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_dork_engine_runtime.sh not found — skipping dork runtime check"
+fi
+
 # wait $INTERNAL_TOOLS_PID
 echo "[entrypoint] Starting Temporal Python Orchestrator..."
 exec python3 /usr/src/app/manage.py run_temporal_orchestrator "$@"

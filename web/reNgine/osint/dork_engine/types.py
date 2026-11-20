@@ -71,12 +71,12 @@ class EngineConfig:
     use_proxy_for_scrape: bool = True
     searxng_url: Optional[str] = None
     xnldorker_sources: list[str] = field(
+        # Must match xnldorker --sources allowlist (brave is not a scrape source).
         default_factory=lambda: [
             "duckduckgo",
             "bing",
             "startpage",
             "yahoo",
-            "brave",
         ]
     )
 

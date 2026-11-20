@@ -648,7 +648,10 @@ RUN git clone https://github.com/six2dez/dorks_hunter /usr/src/github/dorks_hunt
 # xnldorker — extended Google dorking engine (confirmed working 2026-07-01)
 # Installed via uv tool install; binary available as xnldorker on PATH
 # Invoked as: xnldorker -d <domain>
-RUN uv tool install git+https://github.com/xnl-h4ck3r/xnldorker --force
+# Browsers MUST be installed via the tool's own Playwright pin (system
+# `playwright install` for Aquatone does not satisfy xnldorker's version).
+RUN uv tool install git+https://github.com/xnl-h4ck3r/xnldorker --force \
+    && /root/.local/share/uv/tools/xnldorker/bin/playwright install chromium
 
 # SwaggerSpy — Swagger/OpenAPI spec discovery (confirmed working 2026-07-01)
 # Not on PyPI; installed via git clone + uv venv into /usr/src/github/SwaggerSpy
@@ -791,7 +794,9 @@ COPY web/ /usr/src/app/
 COPY docker/web/entrypoint.sh /usr/src/app/entrypoint.sh
 COPY docker/temporal-python-orchestrator/entrypoint.sh /usr/src/app/temporal-entrypoint.sh
 COPY docker/temporal-go-executor/entrypoint.sh /usr/src/app/executor-entrypoint.sh
-RUN chmod +x /usr/src/app/entrypoint.sh /usr/src/app/temporal-entrypoint.sh /usr/src/app/executor-entrypoint.sh
+COPY docker/scripts/ensure_dork_engine_runtime.sh /usr/src/scripts/ensure_dork_engine_runtime.sh
+RUN chmod +x /usr/src/app/entrypoint.sh /usr/src/app/temporal-entrypoint.sh /usr/src/app/executor-entrypoint.sh \
+    /usr/src/scripts/ensure_dork_engine_runtime.sh
 
 #RUN mkdir -p /usr/src/app/frontend
 #COPY frontend/ /usr/src/app/frontend/

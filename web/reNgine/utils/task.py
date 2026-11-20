@@ -351,7 +351,8 @@ def run_command(
         remove_ansi_sequence=False,
         proxy=None,
         timeout=43200,
-        env=None
+        env=None,
+        stdin_data=None,
     ):
     """Run a given command using subprocess module.
 
@@ -363,6 +364,9 @@ def run_command(
         history_file (str): Write command + output to history file.
         remove_ansi_sequence (bool): Used to remove ANSI escape sequences from output such as color coding
         proxy (str): If provided, may be used for proxychains wrapping.
+        stdin_data (str): Optional text written to the child stdin (closed after write).
+            Needed for tools like xnldorker that read the query from stdin when
+            not attached to a TTY (``-i`` is ignored in that mode).
     Returns:
         tuple: Tuple with return_code, output.
     """
@@ -490,6 +494,7 @@ def run_command(
             popen = subprocess.Popen(
                 cmd if (shell or isinstance(cmd, list)) else cmd.split(),
                 shell=shell,
+                stdin=subprocess.PIPE if stdin_data is not None else None,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 cwd=cwd,
@@ -497,6 +502,15 @@ def run_command(
                 universal_newlines=True,
                 errors='replace',
                 preexec_fn=os.setsid)
+            if stdin_data is not None and popen.stdin is not None:
+                payload = stdin_data if stdin_data.endswith('\n') else f'{stdin_data}\n'
+                try:
+                    popen.stdin.write(payload)
+                finally:
+                    try:
+                        popen.stdin.close()
+                    except OSError:
+                        pass
             import time as _time
             output = ''
             _run_cmd_line_count = 0

@@ -6,7 +6,7 @@
 
 - **Custom dork engine (replaces GooFuzz)**:
   - First-party `reNgine.osint.dork_engine` with QueryCompiler, adaptive scheduler (backoff, key rotation, per-provider / per-xnldorker-engine circuit breakers), and enriched `Dork` rows (`query`, `provider`, `title`, `snippet`, `category`, `found_at` — `startScan` migration `0075`).
-  - **Free cascade by default** (no paid signup): optional self-hosted SearXNG (`COMPOSE_PROFILES=...,searxng`, `SEARXNG_URL`) then xnldorker multi-engine (DuckDuckGo/Bing/Startpage/Yahoo/Brave) with proxy pool support. Scans soft-fail dorking if every provider circuits open; OSINT tier continues.
+  - **Free cascade by default** (no paid signup): optional self-hosted SearXNG (`COMPOSE_PROFILES=...,searxng`, `SEARXNG_URL`) then xnldorker multi-engine (DuckDuckGo/Bing/Startpage/Yahoo) with pool proxies passed via `-rp`. Scans soft-fail dorking if every provider circuits open; OSINT tier continues.
   - Optional paid upgrades via API vault: Serper, SerpApi, Brave Search (+ legacy Google CSE key/cx) — `dashboard` migration `0025`. Tried before free sources when keys exist.
   - Engine YAML `osint.dork_engine` (budget `max_queries_per_scan`, consolidate, cache TTL). UI: Start Scan “Custom search dorks” + engine OSINT dork-engine controls; GooFuzz removed from `internal_tools.sh` / fixtures.
   - Enable SearXNG with `COMPOSE_PROFILES=...,searxng`; run `make migrate` for `0075` / `0025`. No GooFuzz binary required.

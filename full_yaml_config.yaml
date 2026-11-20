@@ -149,7 +149,7 @@ osint:
     use_proxy_for_scrape: true
     consolidate: true
     cache_ttl_hours: 72
-    xnldorker_sources: [duckduckgo, bing, startpage, yahoo, brave]
+    xnldorker_sources: [duckduckgo, bing, startpage, yahoo]
   dork_engines: []
     # - dorks_hunter   # optional categorized pack
 

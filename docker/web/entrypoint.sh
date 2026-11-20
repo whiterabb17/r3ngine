@@ -75,6 +75,25 @@ python3 manage.py sync_roles
 #     echo "Default fixtures already exist. Skipping..."
 # fi
 
+# Dork engine free cascade (SearXNG optional + xnldorker Playwright browsers).
+_DORK_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_dork_engine_runtime.sh \
+  /usr/src/app/ensure_dork_engine_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _DORK_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_DORK_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_DORK_ENSURE"
+  ensure_dork_engine_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_dork_engine_runtime.sh not found — skipping dork runtime check"
+fi
+
 # Start the server
 echo "Starting reNgine server..."
 if [ "$DEBUG" = "1" ]; then

@@ -10,7 +10,24 @@ from reNgine.osint.dork_engine.types import DorkQuery, ProviderResult, SearchHit
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_SOURCES = ["duckduckgo", "bing", "startpage", "yahoo", "brave"]
+# Keep in sync with `xnldorker -s` allowlist (see xnldorker --help).
+_ALLOWED_SOURCES = frozenset(
+    {
+        "duckduckgo",
+        "duckgolite",
+        "bing",
+        "startpage",
+        "yahoo",
+        "google",
+        "yandex",
+        "ecosia",
+        "baidu",
+        "seznam",
+        "kagi",
+        "googlecs",
+    }
+)
+_DEFAULT_SOURCES = ["duckduckgo", "bing", "startpage", "yahoo"]
 
 
 class XnldorkerProvider:
@@ -22,32 +39,61 @@ class XnldorkerProvider:
         use_proxy: bool = True,
         results_dir: Optional[str] = None,
     ):
-        self.sources = [s.strip() for s in (sources or _DEFAULT_SOURCES) if s and s.strip()]
+        raw = [s.strip() for s in (sources or _DEFAULT_SOURCES) if s and s.strip()]
+        self.sources = [s for s in raw if s.lower() in _ALLOWED_SOURCES]
+        dropped = [s for s in raw if s.lower() not in _ALLOWED_SOURCES]
+        if dropped:
+            logger.warning(
+                "Ignoring unsupported xnldorker sources %s (allowed: %s)",
+                dropped,
+                sorted(_ALLOWED_SOURCES),
+            )
+        if not self.sources:
+            self.sources = list(_DEFAULT_SOURCES)
         self.use_proxy = use_proxy
         self.results_dir = results_dir
         self._engine_circuit = CircuitBreaker(threshold=2, cool_down_s=180.0)
 
     def available(self) -> bool:
-        return bool(shutil.which("xnldorker") or True)  # allow mocked path in tests
+        return shutil.which("xnldorker") is not None
 
-    def _proxy_cmd_prefix(self) -> list[str]:
+    def _resolve_request_proxy(self) -> Optional[str]:
+        """Return a proxy URL for xnldorker ``-rp`` (browser request proxy).
+
+        Playwright-based xnldorker often ignores proxychains; pass the pool
+        proxy through the tool's native flag instead.
+        """
         if not self.use_proxy:
-            return []
+            return None
         try:
             from reNgine.common_func import get_random_proxy
             from scanEngine.models import Proxy
 
             proxy_obj = Proxy.objects.first()
             if not proxy_obj or not proxy_obj.use_proxy:
-                return []
-            proxy = get_random_proxy()
-            if not proxy:
-                return []
-            # Prefer proxychains when configured
-            if getattr(proxy_obj, "use_proxychains", False):
-                return ["proxychains4", "-q"]
+                return None
+            proxy = (get_random_proxy() or "").strip()
+            return proxy or None
         except Exception as e:
             logger.debug("xnldorker proxy resolve failed: %s", e)
+            return None
+
+    def _proxychains_prefix(self) -> list[str]:
+        """Optional proxychains wrapper for non-xnldorker helpers (dorks_hunter)."""
+        if not self.use_proxy:
+            return []
+        try:
+            from scanEngine.models import Proxy
+
+            proxy_obj = Proxy.objects.first()
+            if (
+                proxy_obj
+                and proxy_obj.use_proxy
+                and getattr(proxy_obj, "use_proxychains", False)
+            ):
+                return ["proxychains4", "-q"]
+        except Exception as e:
+            logger.debug("xnldorker proxychains resolve failed: %s", e)
         return []
 
     def search(self, query: DorkQuery, page: int = 1) -> ProviderResult:
@@ -67,13 +113,18 @@ class XnldorkerProvider:
             )
 
         sources_arg = ",".join(live_sources)
+        # Keep -i for logs/TTY; also pipe the dork on stdin because xnldorker
+        # ignores -i whenever stdin is not a TTY (subprocess / Temporal workers).
         cmd = ["xnldorker", "-i", query.query, "-nb", "-s", sources_arg]
-        prefix = self._proxy_cmd_prefix()
-        if prefix:
-            cmd = prefix + cmd
+        proxy = self._resolve_request_proxy()
+        if proxy:
+            cmd.extend(["-rp", proxy])
+            logger.info("xnldorker using request proxy via -rp")
 
         try:
-            return_code, output = run_command(cmd, cwd=self.results_dir)
+            return_code, output = run_command(
+                cmd, cwd=self.results_dir, stdin_data=query.query
+            )
         except Exception as e:
             logger.warning("xnldorker failed: %s", e)
             opened = self._engine_circuit.record_failure("xnldorker")
@@ -82,17 +133,23 @@ class XnldorkerProvider:
             )
 
         text = output or ""
-        lower = text.lower()
-        if "captcha" in lower or "unusual traffic" in lower or "blocked" in lower:
-            # Mark each attempted source; rotate by opening circuits
+        # Prefer tool error lines over full-blob substring matches so in-scope
+        # URLs containing "blocked" do not false-positive as captcha.
+        error_blob = "\n".join(
+            ln
+            for ln in text.splitlines()
+            if "error" in ln.lower()
+            or "captcha" in ln.lower()
+            or "unusual traffic" in ln.lower()
+        ).lower()
+        if (
+            "captcha" in error_blob
+            or "unusual traffic" in error_blob
+            or "recaptcha" in error_blob
+        ):
             for s in live_sources:
                 self._engine_circuit.record_failure(s)
             return ProviderResult(ok=False, error="blocked_or_captcha")
-
-        if return_code not in (0, None) and not text.strip():
-            for s in live_sources:
-                self._engine_circuit.record_failure(s)
-            return ProviderResult(ok=False, error=f"exit_{return_code}")
 
         hits: list[SearchHit] = []
         for i, line in enumerate(text.splitlines()):
@@ -119,11 +176,17 @@ class XnldorkerProvider:
         if hits:
             for s in live_sources:
                 self._engine_circuit.record_success(s)
-        elif return_code == 0:
-            # Healthy empty — do not circuit-open
-            pass
+            return ProviderResult(hits=hits, ok=True, empty=False)
 
-        return ProviderResult(hits=hits, ok=True, empty=not hits)
+        if return_code not in (0, None):
+            for s in live_sources:
+                self._engine_circuit.record_failure(s)
+            return ProviderResult(
+                ok=False, error=f"exit_{return_code}", empty=True
+            )
+
+        # Healthy empty — do not circuit-open
+        return ProviderResult(hits=[], ok=True, empty=True)
 
     def run_dorks_hunter(self, host: str, results_dir: str) -> list[SearchHit]:
         """Optional categorized pack via dorks_hunter (wraps xnldorker)."""
@@ -133,7 +196,8 @@ class XnldorkerProvider:
         script = "/usr/src/github/dorks_hunter/dorks_hunter.py"
         out_file = f"{results_dir}/dorks_hunter_{host}.txt"
         cmd = [python, script, "-d", host, "-o", out_file]
-        prefix = self._proxy_cmd_prefix()
+        # dorks_hunter has no -rp flag; keep optional proxychains only.
+        prefix = self._proxychains_prefix()
         if prefix:
             cmd = prefix + cmd
         try:
