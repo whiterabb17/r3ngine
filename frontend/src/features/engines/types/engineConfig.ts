@@ -311,6 +311,30 @@ export interface DalfoxConfig {
   threads: number;
 }
 
+/** `vulnerability_scan.loxs` — SCAN & REMEDIATE (no exploit payloads in DB). */
+export interface LoxsPayloadPaths {
+  lfi: string;
+  or: string;
+  sqli: string;
+  xss: string;
+}
+
+export interface LoxsConfig {
+  scan_lfi: boolean;
+  scan_or: boolean;
+  scan_sqli: boolean;
+  scan_xss: boolean;
+  scan_crlf: boolean;
+  threads: number;
+  /** XSS alert wait (seconds). */
+  timeout: number;
+  /** Time-based SQLi delay threshold (seconds). */
+  sqli_threshold: number;
+  cookie: string;
+  lfi_success_criteria: string;
+  payloads: LoxsPayloadPaths;
+}
+
 /** `vulnerability_scan.s3scanner`. */
 export interface S3ScannerConfig {
   /** 0: the engine-wide threads. */
@@ -364,6 +388,7 @@ export const DEFAULT_ACUNETIX_CONFIG: AcunetixConfig = {
 export interface VulnerabilityScanConfig {
   run_nuclei: boolean;
   run_dalfox: boolean;
+  run_loxs: boolean;
   run_crlfuzz: boolean;
   run_s3scanner: boolean;
   run_acunetix: boolean;
@@ -396,6 +421,7 @@ export interface VulnerabilityScanConfig {
   acunetix?: AcunetixConfig;
   nuclei: NucleiConfig;
   dalfox: DalfoxConfig;
+  loxs: LoxsConfig;
   s3scanner: S3ScannerConfig;
   cpanel_scanner: CpanelScannerConfig;
   vigolium: VigoliumVulnConfig;
@@ -480,6 +506,21 @@ export const CPANEL_DEFAULT_USER_WORDLIST = '/usr/src/wordlist/cpanel_users.txt'
 export const DEFAULT_DALFOX_CONFIG: DalfoxConfig = {
   waf_evasion: false, deep_scan: false, remote_payloads: false, remote_wordlists: false,
   scan_timeout: 300, blind_xss_server: '', user_agent: '', timeout: 0, delay: 0, threads: 0,
+};
+
+/** What loxs_scan uses for a missing key. */
+export const DEFAULT_LOXS_CONFIG: LoxsConfig = {
+  scan_lfi: false,
+  scan_or: false,
+  scan_sqli: false,
+  scan_xss: false,
+  scan_crlf: false,
+  threads: 5,
+  timeout: 0.5,
+  sqli_threshold: 10,
+  cookie: '',
+  lfi_success_criteria: 'root:x:0:',
+  payloads: { lfi: '', or: '', sqli: '', xss: '' },
 };
 
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
@@ -601,7 +642,7 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   vulnerability_scan: {
     enabled: true,
     config: {
-      run_nuclei: true, run_dalfox: false, run_crlfuzz: false, run_s3scanner: true,
+      run_nuclei: true, run_dalfox: false, run_loxs: false, run_crlfuzz: false, run_s3scanner: true,
       run_acunetix: true, run_wpscan: true, run_wptaint_scan: true, run_smugglex: true,
       run_second_order: true, run_nuclei_dast: true, run_vigolium: true,
       run_semgrep: true, run_react2shell: true, run_php2shell: true, run_node2shell: true,
@@ -616,6 +657,7 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
         max_templates_per_batch: 100,
       },
       dalfox: DEFAULT_DALFOX_CONFIG,
+      loxs: DEFAULT_LOXS_CONFIG,
       s3scanner: { threads: 0, providers: [...S3SCANNER_DEFAULT_PROVIDERS] },
       cpanel_scanner: { run_cpanel2shell: true, cpanel_user_wordlist: CPANEL_DEFAULT_USER_WORDLIST, proxy_type: 'rotating' },
       vigolium: { strategy: 'balanced', concurrency: 50, rate_limit: 100, timeout: '300s', run_phase_a: true, run_phase_b: true, scope_origin: 'balanced', skip_spidering: false },

@@ -216,6 +216,7 @@ services:
       # tool probes run on the orchestrator, and Tor/Ollama are profile services.
       - ./web/entrypoint.sh:/usr/src/app/entrypoint.sh:ro
       - ./scripts/ensure_dork_engine_runtime.sh:/usr/src/scripts/ensure_dork_engine_runtime.sh:ro
+      - ./scripts/ensure_loxs_runtime.sh:/usr/src/scripts/ensure_loxs_runtime.sh:ro
       - assessments_data:/usr/src/assessments
     ports:
       # Loopback only: nginx reaches gunicorn over the compose network, so
@@ -586,6 +587,7 @@ services:
       - static_volume:/usr/src/app/staticfiles/
       - ./temporal-python-orchestrator/entrypoint.sh:/usr/src/app/temporal-entrypoint.sh:ro
       - ./scripts/ensure_dork_engine_runtime.sh:/usr/src/scripts/ensure_dork_engine_runtime.sh:ro
+      - ./scripts/ensure_loxs_runtime.sh:/usr/src/scripts/ensure_loxs_runtime.sh:ro
     networks:
       - r3ngine_network
     healthcheck:
@@ -634,6 +636,7 @@ services:
       - tool_config:/root/.config
       - static_volume:/usr/src/app/staticfiles/
       - ./temporal-go-executor/entrypoint.sh:/usr/src/app/executor-entrypoint.sh:ro
+      - ./scripts/ensure_loxs_runtime.sh:/usr/src/scripts/ensure_loxs_runtime.sh:ro
     networks:
       - r3ngine_network
     healthcheck:

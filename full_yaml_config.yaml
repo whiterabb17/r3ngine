@@ -368,6 +368,7 @@ secret_scanning:
 vulnerability_scan:
   run_nuclei: true
   run_dalfox: true
+  run_loxs: false
   run_crlfuzz: true
   run_acunetix: true                 # Requires AcunetixAPIKey configured in Django admin
   run_wpscan: true
@@ -428,6 +429,24 @@ vulnerability_scan:
     timeout: 30
     delay: 0
     threads: 10
+
+  # Loxs — SCAN & REMEDIATE only (no exploit payloads persisted to DB).
+  loxs:
+    scan_lfi: false
+    scan_or: false
+    scan_sqli: false
+    scan_xss: false
+    scan_crlf: false
+    threads: 5
+    timeout: 0.5
+    sqli_threshold: 10
+    cookie: ''
+    lfi_success_criteria: 'root:x:0:'
+    payloads:
+      lfi: ''
+      or: ''
+      sqli: ''
+      xss: ''
 
   s3scanner:
     threads: 10

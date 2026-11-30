@@ -274,6 +274,7 @@ ensure_github_tool Sublist3r https://github.com/aboul3la/Sublist3r sublist3r.py
 ensure_github_tool ctfr https://github.com/UnaPibaGeek/ctfr ctfr.py
 ensure_github_tool jwt_tool https://github.com/ticarpi/jwt_tool jwt_tool.py
 ensure_github_tool graphql-cop https://github.com/dolevf/graphql-cop.git graphql-cop.py
+ensure_github_tool loxs https://github.com/coffinxp/loxs loxs.py
 
 # Acunetix Python API client (optional engine toggle; inventory expects pip package)
 ensure_github_tool acunetix-python https://github.com/WazeHell/acunetix-python acunetix/__init__.py package
@@ -449,6 +450,24 @@ if [ -n "$_DORK_ENSURE" ]; then
   ensure_dork_engine_runtime || true
 else
   echo "[entrypoint] WARN: ensure_dork_engine_runtime.sh not found — skipping dork runtime check"
+fi
+
+_LOXS_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_loxs_runtime.sh \
+  /usr/src/app/ensure_loxs_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _LOXS_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_LOXS_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_LOXS_ENSURE"
+  ensure_loxs_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_loxs_runtime.sh not found — skipping loxs runtime check"
 fi
 
 # wait $INTERNAL_TOOLS_PID

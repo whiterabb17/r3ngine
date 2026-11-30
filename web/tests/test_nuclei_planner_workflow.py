@@ -77,6 +77,11 @@ async def _mock_dalfox(ctx: Dict[str, Any]) -> Dict:
     return {}
 
 
+@activity.defn(name="RunLoxsActivity")
+async def _mock_loxs(ctx: Dict[str, Any]) -> Dict:
+    return {}
+
+
 @activity.defn(name="RunS3ScannerActivity")
 async def _mock_s3scanner(ctx: Dict[str, Any]) -> Dict:
     return {}
@@ -141,6 +146,7 @@ _NOOP_SUPPORT_ACTIVITIES = [
     _mock_gather_tags,
     _mock_crlfuzz,
     _mock_dalfox,
+    _mock_loxs,
     _mock_s3scanner,
     _mock_acunetix,
     _mock_cpanel,

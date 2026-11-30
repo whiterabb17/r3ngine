@@ -94,6 +94,25 @@ else
   echo "[entrypoint] WARN: ensure_dork_engine_runtime.sh not found — skipping dork runtime check"
 fi
 
+# Loxs SCAN & REMEDIATE adapter (shared github_repos volume).
+_LOXS_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_loxs_runtime.sh \
+  /usr/src/app/ensure_loxs_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _LOXS_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_LOXS_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_LOXS_ENSURE"
+  ensure_loxs_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_loxs_runtime.sh not found — skipping loxs runtime check"
+fi
+
 # Start the server
 echo "Starting reNgine server..."
 if [ "$DEBUG" = "1" ]; then

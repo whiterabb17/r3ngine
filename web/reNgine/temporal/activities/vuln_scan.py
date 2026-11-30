@@ -315,6 +315,13 @@ def run_dalfox_activity(ctx: dict) -> bool:
     return _run_task(dalfox_xss_scan, ctx, task_name='dalfox_xss_scan', description='Dalfox XSS Scan', urls=ctx.get('urls', []))
 
 
+@activity.defn(name="RunLoxsActivity")
+def run_loxs_activity(ctx: dict) -> bool:
+    from reNgine.tasks import loxs_scan
+    activity.logger.info("[RunLoxsActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(loxs_scan, ctx, task_name='loxs_scan', description='Loxs Scan', urls=ctx.get('urls', []))
+
+
 @activity.defn(name="RunS3ScannerActivity")
 def run_s3scanner_activity(ctx: dict) -> bool:
     from reNgine.tasks import s3scanner

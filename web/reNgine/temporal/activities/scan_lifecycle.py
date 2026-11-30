@@ -298,7 +298,7 @@ _PERMITTED_GENERIC_TASKS = frozenset({
     "performance_benchmark",
     "fetch_url", "dir_file_fuzz", "web_api_discovery", "waf_detection",
     "secret_scanning", "vulnerability_scan", "waf_bypass",
-    "nuclei_scan", "crlfuzz_scan", "dalfox_xss_scan", "s3scanner",
+    "nuclei_scan", "crlfuzz_scan", "dalfox_xss_scan", "loxs_scan", "s3scanner",
     "acunetix_scan", "cpanel_scan", "wpscan_scan", "react2shell_scan",
     "php2shell_scan", "node2shell_scan",
     "semgrep_scan", "correlate_vulnerabilities", "calculate_risk_scores",

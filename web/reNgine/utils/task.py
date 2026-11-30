@@ -285,6 +285,12 @@ def sanitize_command_for_db(cmd):
     cmd = re.sub(r'^(?:[/\w]*/)?proxychains4\s+-f\s+\S+\s+', '', cmd)
     # Strip leading cat <file> | pipes
     cmd = re.sub(r'^cat\s+[^\s|]+\s*\|\s*', '', cmd)
+    # Redact session cookies passed as --cookie (quoted or bare)
+    cmd = re.sub(
+        r'(--cookie\s+)(?:"[^"]*"|\'[^\']*\'|\S+)',
+        r'\1***',
+        cmd,
+    )
     return redact_proxy_credentials(cmd)
 
 

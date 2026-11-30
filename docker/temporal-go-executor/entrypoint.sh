@@ -71,6 +71,25 @@ ensure_github_tool react2shell-scanner https://github.com/assetnote/react2shell-
 ensure_github_tool php2shell-scanner https://github.com/assetnote/php2shell-scanner
 ensure_github_tool node2shell-scanner https://github.com/assetnote/node2shell-scanner
 
+# Loxs uses loxs.py as sentinel (not scanner.py); seed via ensure_loxs_runtime below.
+_LOXS_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_loxs_runtime.sh \
+  /usr/src/app/ensure_loxs_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _LOXS_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_LOXS_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_LOXS_ENSURE"
+  ensure_loxs_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_loxs_runtime.sh not found — skipping loxs runtime check"
+fi
+
 # kiterunner
 if [ ! -f '/usr/local/bin/kr' ]; then
   echo "Installing kiterunner..."

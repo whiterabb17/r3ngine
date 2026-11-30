@@ -1239,6 +1239,16 @@ class NucleiPlannerWorkflow:
                     task_queue="python-orchestrator-queue"
                 )
 
+            if vuln_config.get('run_loxs', False):
+                await workflow.execute_activity(
+                    "RunLoxsActivity",
+                    ctx,
+                    start_to_close_timeout=timedelta(hours=4),
+                    heartbeat_timeout=timedelta(minutes=5),
+                    retry_policy=_RETRY_SCANNER,
+                    task_queue="python-orchestrator-queue"
+                )
+
             if vuln_config.get('run_s3scanner', True):
                 await workflow.execute_activity(
                     "RunS3ScannerActivity",

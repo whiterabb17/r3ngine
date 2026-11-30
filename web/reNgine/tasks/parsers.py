@@ -205,6 +205,70 @@ def parse_crlfuzz_result(url):
 		'source': CRLFUZZ,
 	}
 
+
+def parse_loxs_result(line):
+	"""Parse one loxs_cli JSONL finding into save_vulnerability kwargs.
+
+	SCAN & REMEDIATE ONLY: strips payloads / weaponized URLs / exploit strings.
+	Persists vulnerable status, clean base URL, non-weaponized evidence, and
+	hardening guidance.
+	"""
+	mode = (line.get('type') or '').lower().strip()
+	meta = LOXS_MODE_META.get(mode) or {
+		'name': f'Loxs ({mode or "unknown"})',
+		'type': (mode or 'unknown').upper(),
+		'cwe': None,
+	}
+	base_url = (line.get('url') or '').strip()
+	# Never persist weaponized query strings — prefer clean base URL only.
+	if '?' in base_url:
+		from urllib.parse import urlsplit, urlunsplit, parse_qs, urlencode
+		parts = urlsplit(base_url)
+		params = parse_qs(parts.query, keep_blank_values=True)
+		cleaned = {k: [''] for k in params}
+		base_url = urlunsplit(
+			(parts.scheme, parts.netloc, parts.path, urlencode(cleaned, doseq=True), '')
+		)
+
+	param = (line.get('param') or '').strip() or None
+	evidence = (line.get('evidence') or '').strip()
+	# Drop anything that looks like a probe/payload leaked into evidence.
+	for banned in ('payload', '<script', 'sleep(', 'xor(', '../', '%0d%0a', 'union select'):
+		if banned.lower() in evidence.lower():
+			evidence = 'indicator matched during scan'
+			break
+
+	hardening = line.get('hardening') or LOXS_HARDENING.get(mode) or []
+	if isinstance(hardening, str):
+		hardening = [hardening]
+	hardening = [h for h in hardening if h and isinstance(h, str)]
+
+	sev_key = str(line.get('severity') or 'high').lower()
+	severity = LOXS_SEVERITY_MAP.get(sev_key, 3)
+
+	where = f' on parameter "{param}"' if param else ''
+	desc_parts = [
+		f'{meta["name"]} indicated{where} at {base_url or "target"}.',
+	]
+	if evidence:
+		desc_parts.append(f'Evidence: {evidence}.')
+	desc_parts.append('Remediation / hardening:')
+	for item in hardening:
+		desc_parts.append(f'- {item}')
+
+	out = {
+		'name': meta['name'],
+		'type': meta['type'],
+		'severity': severity,
+		'description': '<br>'.join(desc_parts),
+		'source': LOXS,
+		# http_url is passed separately by the task using base_url
+		'_clean_http_url': base_url,
+	}
+	if meta.get('cwe'):
+		out['cwe_ids'] = [meta['cwe']]
+	return out
+
 def parse_smugglex_result(finding):
 	return {
 		'name': 'HTTP Request Smuggling',

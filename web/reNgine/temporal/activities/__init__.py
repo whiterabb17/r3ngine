@@ -156,6 +156,7 @@ from reNgine.temporal.activities.vuln_scan import (  # noqa: E402
     run_nuclei_dast_activity,
     run_crlfuzz_activity,
     run_dalfox_activity,
+    run_loxs_activity,
     run_s3scanner_activity,
     run_acunetix_activity,
     submit_live_subdomains_to_acunetix_activity,

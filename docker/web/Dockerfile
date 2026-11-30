@@ -607,6 +607,15 @@ RUN git clone --depth 1 https://github.com/Ekultek/WhatBreach /usr/src/github/Wh
     && /usr/src/github/WhatBreach/.venv/bin/python3 \
        /usr/src/github/WhatBreach/whatbreach.py --help || true
 
+# loxs — multi-mode SCAN & REMEDIATE (LFI/OR/SQLi/XSS/CRLF). Upstream is interactive;
+# r3ngine ships loxs_cli.py (copied with web/) as the non-interactive adapter.
+# Entrypoint ensure_loxs_runtime.sh re-seeds the shared github_repos volume.
+RUN git clone --depth 1 https://github.com/coffinxp/loxs /usr/src/github/loxs \
+    && cd /usr/src/github/loxs \
+    && uv venv \
+    && uv pip install -r requirements.txt \
+    && rm -rf /usr/src/github/loxs/.git
+
 # Ensure pipx is available and install baddns
 RUN --mount=type=cache,target=/root/.cache/pip \
     python3 -m pip install pipx && \
@@ -710,8 +719,15 @@ COPY docker/web/entrypoint.sh /usr/src/app/entrypoint.sh
 COPY docker/temporal-python-orchestrator/entrypoint.sh /usr/src/app/temporal-entrypoint.sh
 COPY docker/temporal-go-executor/entrypoint.sh /usr/src/app/executor-entrypoint.sh
 COPY docker/scripts/ensure_dork_engine_runtime.sh /usr/src/scripts/ensure_dork_engine_runtime.sh
+COPY docker/scripts/ensure_loxs_runtime.sh /usr/src/scripts/ensure_loxs_runtime.sh
+# Seed adapter into the baked clone; volume overlay is repaired at entrypoint.
+RUN if [ -f /usr/src/app/tools/loxs/loxs_cli.py ]; then \
+      cp /usr/src/app/tools/loxs/loxs_cli.py /usr/src/github/loxs/loxs_cli.py && \
+      chmod +x /usr/src/github/loxs/loxs_cli.py && \
+      ln -sf /usr/src/github/loxs/loxs_cli.py /usr/local/bin/loxs ; \
+    fi
 RUN chmod +x /usr/src/app/entrypoint.sh /usr/src/app/temporal-entrypoint.sh /usr/src/app/executor-entrypoint.sh \
-    /usr/src/scripts/ensure_dork_engine_runtime.sh
+    /usr/src/scripts/ensure_dork_engine_runtime.sh /usr/src/scripts/ensure_loxs_runtime.sh
 
 #RUN mkdir -p /usr/src/app/frontend
 #COPY frontend/ /usr/src/app/frontend/

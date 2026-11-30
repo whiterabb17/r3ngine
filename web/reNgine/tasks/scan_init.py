@@ -95,7 +95,7 @@ SCAN_PIPELINE_DEFINITION = [
         'name': 'Security Assessment',
         'type': 'CONCURRENT',
         'tasks': [
-            'vulnerability_scan', 'nuclei_scan', 'dalfox_xss_scan', 'crlfuzz_scan',
+            'vulnerability_scan', 'nuclei_scan', 'dalfox_xss_scan', 'loxs_scan', 'crlfuzz_scan',
             's3scanner', 'waf_bypass', 'acunetix_scan', 'wpscan_scan',
             'vigolium_scan', 'cpanel_scan', 'react2shell_scan',
             'php2shell_scan', 'node2shell_scan',

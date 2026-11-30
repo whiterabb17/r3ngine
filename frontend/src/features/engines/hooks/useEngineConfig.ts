@@ -6,11 +6,11 @@ import type {
 } from '../types/engineConfig';
 import type { OsintConfig } from '../types/engineConfig';
 import { DEFAULT_ENGINE_CONFIG } from '../types/engineConfig';
-import type { CpanelScannerConfig, DalfoxConfig, NucleiConfig, S3ScannerConfig } from '../types/engineConfig';
+import type { CpanelScannerConfig, DalfoxConfig, LoxsConfig, NucleiConfig, S3ScannerConfig } from '../types/engineConfig';
 import type { BatchingConfig } from '../types/engineConfig';
 import {
   CPANEL_DEFAULT_USER_WORDLIST, DEFAULT_ACUNETIX_CONFIG, DEFAULT_BATCHING_CONFIG, DEFAULT_DALFOX_CONFIG,
-  S3SCANNER_DEFAULT_PROVIDERS,
+  DEFAULT_LOXS_CONFIG, S3SCANNER_DEFAULT_PROVIDERS,
 } from '../types/engineConfig';
 
 /**
@@ -157,7 +157,7 @@ export const FORM_OWNED_KEYS: Readonly<Record<SectionKey | keyof GlobalConfig | 
   vigolium_analysis: owned('run_vigolium_analysis', ...VIGOLIUM_STAGE),
   vulnerability_scan: {
     ...owned(
-      'run_nuclei', 'run_dalfox', 'run_crlfuzz', 'run_s3scanner', 'run_acunetix', 'run_wpscan',
+      'run_nuclei', 'run_dalfox', 'run_loxs', 'run_crlfuzz', 'run_s3scanner', 'run_acunetix', 'run_wpscan',
       'run_wptaint_scan', 'run_smugglex', 'run_second_order', 'run_nuclei_dast', 'run_vigolium',
       'run_semgrep', 'run_post_scan_processing', 'concurrency', 'rate_limit', 'retries', 'intensity', 'fetch_gpt_report',
       'enable_http_crawl', 'wpscan_enumeration', 'wpscan_detection_mode',
@@ -175,6 +175,10 @@ export const FORM_OWNED_KEYS: Readonly<Record<SectionKey | keyof GlobalConfig | 
       'waf_evasion', 'deep_scan', 'remote_payloads', 'remote_wordlists', 'scan_timeout',
       'blind_xss_server', 'user_agent', 'timeout', 'delay', 'threads',
       ...DALFOX_LEGACY_KEYS.map((key) => key.toUpperCase()),
+    ),
+    loxs: owned(
+      'scan_lfi', 'scan_or', 'scan_sqli', 'scan_xss', 'scan_crlf',
+      'threads', 'timeout', 'sqli_threshold', 'cookie', 'lfi_success_criteria', 'payloads',
     ),
     s3scanner: owned('threads', 'providers'),
     cpanel_scanner: owned('run_cpanel2shell', 'cpanel_user_wordlist', 'proxy_type'),
@@ -252,6 +256,25 @@ function dalfoxYaml(d: DalfoxConfig): YamlMapping {
     remote_payloads: d.remote_payloads, remote_wordlists: d.remote_wordlists,
     scan_timeout: d.scan_timeout,
     ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value)),
+  };
+}
+
+function loxsYaml(c: LoxsConfig): YamlMapping {
+  const payloads = Object.fromEntries(
+    Object.entries(c.payloads).filter(([, v]) => v),
+  );
+  return {
+    scan_lfi: c.scan_lfi,
+    scan_or: c.scan_or,
+    scan_sqli: c.scan_sqli,
+    scan_xss: c.scan_xss,
+    scan_crlf: c.scan_crlf,
+    threads: c.threads,
+    timeout: c.timeout,
+    sqli_threshold: c.sqli_threshold,
+    ...(c.cookie ? { cookie: c.cookie } : {}),
+    lfi_success_criteria: c.lfi_success_criteria,
+    ...(Object.keys(payloads).length ? { payloads } : {}),
   };
 }
 
@@ -481,7 +504,7 @@ export function serialiseConfigToYaml(config: EngineConfig, leftovers: Leftovers
   if (config.vulnerability_scan.enabled) {
     const c = config.vulnerability_scan.config;
     const s: Record<string, unknown> = {
-      run_nuclei: c.run_nuclei, run_dalfox: c.run_dalfox, run_crlfuzz: c.run_crlfuzz,
+      run_nuclei: c.run_nuclei, run_dalfox: c.run_dalfox, run_loxs: c.run_loxs, run_crlfuzz: c.run_crlfuzz,
       run_s3scanner: c.run_s3scanner, run_acunetix: c.run_acunetix, run_wpscan: c.run_wpscan,
       run_wptaint_scan: c.run_wptaint_scan, run_smugglex: c.run_smugglex,
       run_second_order: c.run_second_order, run_nuclei_dast: c.run_nuclei_dast,
@@ -497,6 +520,7 @@ export function serialiseConfigToYaml(config: EngineConfig, leftovers: Leftovers
     }
     if (c.run_nuclei) s.nuclei = nucleiYaml(c.nuclei);
     if (c.run_dalfox) s.dalfox = dalfoxYaml(c.dalfox);
+    if (c.run_loxs) s.loxs = loxsYaml(c.loxs);
     if (c.run_s3scanner) s.s3scanner = s3scannerYaml(c.s3scanner);
     s.react_scanner = { run_react2shell: c.run_react2shell };
     s.php_scanner = { run_php2shell: c.run_php2shell };
@@ -548,6 +572,29 @@ function spiderfootIntensity(value: unknown): SpiderfootConfig['intensity'] {
   if (value === 'fast' || value === 'light') return 'fast';
   if (value === 'deep' || value === 'aggressive') return 'deep';
   return 'normal';
+}
+
+function parseLoxs(r: YamlMapping): LoxsConfig {
+  const d = DEFAULT_LOXS_CONFIG;
+  const payloads = asMapping(r.payloads);
+  return {
+    scan_lfi: (r.scan_lfi as boolean) ?? d.scan_lfi,
+    scan_or: (r.scan_or as boolean) ?? d.scan_or,
+    scan_sqli: (r.scan_sqli as boolean) ?? d.scan_sqli,
+    scan_xss: (r.scan_xss as boolean) ?? d.scan_xss,
+    scan_crlf: (r.scan_crlf as boolean) ?? d.scan_crlf,
+    threads: (r.threads as number) ?? d.threads,
+    timeout: (r.timeout as number) ?? d.timeout,
+    sqli_threshold: (r.sqli_threshold as number) ?? d.sqli_threshold,
+    cookie: (r.cookie as string) ?? d.cookie,
+    lfi_success_criteria: (r.lfi_success_criteria as string) ?? d.lfi_success_criteria,
+    payloads: {
+      lfi: (payloads.lfi as string) ?? d.payloads.lfi,
+      or: (payloads.or as string) ?? d.payloads.or,
+      sqli: (payloads.sqli as string) ?? d.payloads.sqli,
+      xss: (payloads.xss as string) ?? d.payloads.xss,
+    },
+  };
 }
 
 function parseDalfox(r: YamlMapping): DalfoxConfig {
@@ -886,6 +933,7 @@ function parseYamlToConfig(yamlStr: string): EngineConfig {
       return {
         run_nuclei: (r.run_nuclei as boolean) ?? true,
         run_dalfox: (r.run_dalfox as boolean) ?? false,
+        run_loxs: (r.run_loxs as boolean) ?? false,
         run_crlfuzz: (r.run_crlfuzz as boolean) ?? false,
         run_s3scanner: (r.run_s3scanner as boolean) ?? true,
         run_acunetix: (r.run_acunetix as boolean) ?? true,
@@ -927,6 +975,7 @@ function parseYamlToConfig(yamlStr: string): EngineConfig {
           max_templates_per_batch: n.max_templates_per_batch ?? 100,
         },
         dalfox: parseDalfox(asMapping(r.dalfox)),
+        loxs: parseLoxs(asMapping(r.loxs)),
         s3scanner: {
           threads: (asMapping(r.s3scanner).threads as number) ?? 0,
           providers: (asMapping(r.s3scanner).providers as string[]) ?? [...S3SCANNER_DEFAULT_PROVIDERS],

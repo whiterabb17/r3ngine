@@ -80,6 +80,16 @@ class SanitizeCommandForDbTests(SimpleTestCase):
             'nuclei -u https://x',
         )
 
+    def test_redacts_cookie_flag(self):
+        self.assertEqual(
+            sanitize_command_for_db("loxs --mode sqli -l /tmp/u.txt --cookie 'session=abc123'"),
+            'loxs --mode sqli -l /tmp/u.txt --cookie ***',
+        )
+        self.assertEqual(
+            sanitize_command_for_db('loxs --mode sqli --cookie session=abc123 --json'),
+            'loxs --mode sqli --cookie *** --json',
+        )
+
 
 class RemoveProxyFromPoolTests(TestCase):
     def test_credentialed_proxy_is_never_auto_removed(self):

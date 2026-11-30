@@ -41,6 +41,7 @@ PIPELINE_BINARIES: dict[str, list[str]] = {
     'http_crawl': ['httpx'],
     'waf_detection': ['wafw00f'],
     'dalfox_xss_scan': ['dalfox'],
+    'loxs_scan': ['loxs'],
     # Playwright-embedded screenshot — no CLI binary; YAML intensity only.
     'screenshot': [],
     'osint': ['theHarvester', 'subfinder'],
@@ -157,6 +158,14 @@ _SEED_SCHEMAS: dict[str, list[dict[str, Any]]] = {
          'description': 'Delay ms', 'dangerous': False},
         {'name': 'timeout', 'long_flag': '--timeout', 'type': 'int', 'takes_value': True,
          'description': 'Timeout seconds', 'dangerous': False},
+    ],
+    'loxs_scan': [
+        {'name': 'threads', 'long_flag': '--threads', 'type': 'int', 'takes_value': True,
+         'description': 'Concurrent threads', 'dangerous': False},
+        {'name': 'timeout', 'long_flag': '--timeout', 'type': 'float', 'takes_value': True,
+         'description': 'XSS alert wait seconds', 'dangerous': False},
+        {'name': 'sqli_threshold', 'long_flag': '--sqli-threshold', 'type': 'float', 'takes_value': True,
+         'description': 'Time-based SQLi delay threshold', 'dangerous': False},
     ],
 }
 
@@ -637,6 +646,15 @@ def merge_yaml_overlay(base_yaml: dict, pipeline_tool: str, overlay: dict) -> di
         dalfox = dict(vs.get('dalfox') or {})
         dalfox.update(overlay)
         vs['dalfox'] = dalfox
+        out['vulnerability_scan'] = vs
+        return out
+    if section == 'loxs_scan':
+        # loxs_scan() reads vulnerability_scan.loxs, not a top-level block.
+        vs = dict(out.get('vulnerability_scan') or {})
+        loxs = dict(vs.get('loxs') or {})
+        loxs.update(overlay)
+        vs['loxs'] = loxs
+        vs['run_loxs'] = True
         out['vulnerability_scan'] = vs
         return out
     if section == 'port_scan':

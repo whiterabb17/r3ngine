@@ -121,6 +121,7 @@ fetch_url: {
 vulnerability_scan: {
   'run_nuclei': true,
   'run_dalfox': false,
+  'run_loxs': false,
   'run_crlfuzz': false,
   'run_s3scanner': true,
   'run_acunetix': true,

@@ -281,6 +281,19 @@ log "Acquiring shared-volume lock (${SHARED_LOCK})..."
         log_done
     fi
 
+    # loxs — SCAN & REMEDIATE multi-mode scanner (+ non-interactive adapter)
+    if clone_repo loxs https://github.com/coffinxp/loxs; then
+        pip3 install -q -r /usr/src/github/loxs/requirements.txt
+        rm -rf /usr/src/github/loxs/.git
+        log_done
+    fi
+    if [ -f /usr/src/app/tools/loxs/loxs_cli.py ]; then
+        cp -f /usr/src/app/tools/loxs/loxs_cli.py /usr/src/github/loxs/loxs_cli.py
+        chmod +x /usr/src/github/loxs/loxs_cli.py
+        ln -sf /usr/src/github/loxs/loxs_cli.py /usr/local/bin/loxs 2>/dev/null || true
+    fi
+    pip3 install -q -r /usr/src/github/loxs/requirements.txt 2>/dev/null || true
+
     # ctfr
     if clone_repo ctfr https://github.com/UnaPibaGeek/ctfr; then
         pip3 install -q -r /usr/src/github/ctfr/requirements.txt
