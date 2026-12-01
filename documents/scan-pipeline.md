@@ -2,7 +2,16 @@
 
 ## Overview
 
-The `MasterScanWorkflow` is the primary scan orchestration workflow. It executes a complete reconnaissance and vulnerability assessment pipeline in 7 sequential tiers. Within each tier, compatible tasks run in parallel using `asyncio.gather()`.
+The `MasterScanWorkflow` is the primary scan orchestration workflow for **domain** targets. It executes a complete reconnaissance and vulnerability assessment pipeline in 7 sequential tiers. Within each tier, compatible tasks run in parallel using `asyncio.gather()`.
+
+Start Scan (`initiate_scan_temporal`) resolves `Domain.target_type` through [`reNgine/target_router.py`](../web/reNgine/target_router.py):
+
+- `domain` → `MasterScanWorkflow` (this document)
+- all other types (`ip`/`host`, `cidr`, `url`, `email`, …) → `RoutedScanWorkflow`, which runs the typed child workflow then finalizes via `SendScanNotificationActivity`
+
+Legacy rows still marked `target_type=domain` but named as an IP/CIDR are re-inferred at scan start.
+
+Typed routes run a fixed child pipeline (`HostReconWorkflow`, `UserHuntWorkflow`, etc.) and do not execute the selected engine's full MasterScan task list. Resume/recovery for those scans restarts `RoutedScanWorkflow`, not `MasterScanWorkflow`.
 
 ---
 

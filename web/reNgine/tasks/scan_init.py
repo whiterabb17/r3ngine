@@ -172,9 +172,10 @@ def initiate_scan_temporal(
 	"""Initiate a new scan using Temporal durable workflow orchestration.
 
 	This function performs the same scan setup as `initiate_scan` (creates the
-	ScanHistory record, results directory, initial subdomain and endpoint objects)
-	but delegates execution to a `MasterScanWorkflow` on the Temporal cluster
-	instead of building a Celery chain.
+	ScanHistory record, results directory, and for host-like targets the initial
+	subdomain/endpoint objects), then routes via ``target_router`` to either
+	``MasterScanWorkflow`` (domain) or ``RoutedScanWorkflow`` (typed child +
+	finalize) on the Temporal cluster.
 
 	This is the production entrypoint for all new scans when Temporal is active.
 
@@ -275,6 +276,22 @@ def initiate_scan_temporal(
 			with open(f'{scan.results_dir}/custom_dorks.txt', 'w') as f:
 				f.write(custom_dorks)
 
+		# ---- Resolve target type and route to the matching Temporal workflow ----
+		from reNgine.target_router import (
+			HOST_LIKE_TARGET_TYPES,
+			route_target_to_workflow,
+			resolve_effective_target_type,
+		)
+
+		effective_type = resolve_effective_target_type(
+			domain.name,
+			stored_type=getattr(domain, 'target_type', None),
+			ip_address_cidr=getattr(domain, 'ip_address_cidr', None),
+		)
+		if getattr(domain, 'target_type', None) != effective_type:
+			domain.target_type = effective_type
+			domain.save(update_fields=['target_type'])
+
 		# ---- Save imported subdomains ----
 		save_imported_subdomains(imported_subdomains, ctx={
 			'scan_history_id': scan.id,
@@ -282,7 +299,7 @@ def initiate_scan_temporal(
 			'results_dir': scan.results_dir
 		})
 
-		# ---- Create initial root subdomain & endpoint ----
+		# ---- Create initial root subdomain & endpoint (host-like targets only) ----
 		ctx_bootstrap = {
 			'scan_history_id': scan.id,
 			'engine_id': engine_id,
@@ -291,27 +308,28 @@ def initiate_scan_temporal(
 			'starting_point_path': starting_point_path,
 			'out_of_scope_subdomains': out_of_scope_subdomains,
 		}
-		subdomain, _ = save_subdomain(domain.name, ctx=ctx_bootstrap)
-		_root = f'{domain.name}{starting_point_path}' if starting_point_path else domain.name
-		if not _root.startswith(('http://', 'https://')):
-			_root = f'http://{_root}'
-		endpoint, _ = save_endpoint(
-			_root,
-			ctx=ctx_bootstrap,
-			crawl=enable_http_crawl,
-			is_default=True,
-			subdomain=subdomain
-		)
-		if endpoint and endpoint.is_alive:
-			subdomain.http_url = endpoint.http_url
-			subdomain.http_status = endpoint.http_status
-			subdomain.response_time = endpoint.response_time
-			subdomain.page_title = endpoint.page_title
-			subdomain.content_type = endpoint.content_type
-			subdomain.content_length = endpoint.content_length
-			for tech in endpoint.techs.all():
-				subdomain.technologies.add(tech)
-			subdomain.save()
+		if effective_type in HOST_LIKE_TARGET_TYPES:
+			subdomain, _ = save_subdomain(domain.name, ctx=ctx_bootstrap)
+			_root = f'{domain.name}{starting_point_path}' if starting_point_path else domain.name
+			if not _root.startswith(('http://', 'https://')):
+				_root = f'http://{_root}'
+			endpoint, _ = save_endpoint(
+				_root,
+				ctx=ctx_bootstrap,
+				crawl=enable_http_crawl,
+				is_default=True,
+				subdomain=subdomain
+			)
+			if endpoint and endpoint.is_alive and subdomain:
+				subdomain.http_url = endpoint.http_url
+				subdomain.http_status = endpoint.http_status
+				subdomain.response_time = endpoint.response_time
+				subdomain.page_title = endpoint.page_title
+				subdomain.content_type = endpoint.content_type
+				subdomain.content_length = endpoint.content_length
+				for tech in endpoint.techs.all():
+					subdomain.technologies.add(tech)
+				subdomain.save()
 
 		hardware_profile_ctx = hardware_profile_context(scan)
 
@@ -336,7 +354,22 @@ def initiate_scan_temporal(
 			'profile': profile_ctx or {},
 		}
 
-		# ---- Start MasterScanWorkflow on Temporal ----
+		routed_workflow_name, router_ctx = route_target_to_workflow(
+			domain.name,
+			target_type=effective_type,
+			scan_history_id=scan.id,
+			yaml_configuration=config,
+			ip_address_cidr=getattr(domain, 'ip_address_cidr', None),
+		)
+		temporal_ctx.update(router_ctx)
+
+		if routed_workflow_name == 'MasterScanWorkflow':
+			workflow_to_start = 'MasterScanWorkflow'
+		else:
+			workflow_to_start = 'RoutedScanWorkflow'
+			temporal_ctx['routed_workflow'] = routed_workflow_name
+
+		# ---- Start routed Temporal workflow ----
 		from reNgine.temporal_client import TemporalClientProvider, run_and_close
 		from datetime import timedelta
 		from temporalio.exceptions import ServerError as TemporalServiceError
@@ -351,10 +384,15 @@ def initiate_scan_temporal(
 				try:
 					client = await TemporalClientProvider.get_client()
 					logger.info(
-						"[initiate_scan_temporal] Starting MasterScanWorkflow attempt %s/%s workflow_id=%s", attempt, max_retries, workflow_id
+						"[initiate_scan_temporal] Starting %s (routed=%s) attempt %s/%s workflow_id=%s",
+						workflow_to_start,
+						routed_workflow_name,
+						attempt,
+						max_retries,
+						workflow_id,
 					)
 					handle = await client.start_workflow(
-						"MasterScanWorkflow",
+						workflow_to_start,
 						args=[_make_json_safe(temporal_ctx)],
 						id=workflow_id,
 						task_queue=task_queue or "python-orchestrator-queue",
@@ -380,7 +418,12 @@ def initiate_scan_temporal(
 		started_workflow_id = run_and_close(loop, _start_workflow_with_retry())
 
 		logger.info(
-			"Started MasterScanWorkflow id=%s for scan_history_id=%s", started_workflow_id, scan.id
+			"Started %s id=%s for scan_history_id=%s (target_type=%s routed=%s)",
+			workflow_to_start,
+			started_workflow_id,
+			scan.id,
+			effective_type,
+			routed_workflow_name,
 		)
 
 		# Track workflow execution so cancel_workflow can find it
@@ -390,7 +433,7 @@ def initiate_scan_temporal(
 			defaults={
 				'scan_history': scan,
 				'run_id': started_workflow_id,
-				'workflow_type': 'MasterScanWorkflow',
+				'workflow_type': workflow_to_start,
 				'status': 'RUNNING',
 			}
 		)
@@ -580,6 +623,9 @@ def initiate_subscan_temporal(
 			'subscans_info': subscans_info,
 			'engine_id': engine_id,
 			'domain_id': domain.id,
+			'domain_name': domain.name,
+			'ip_address_cidr': getattr(domain, 'ip_address_cidr', None),
+			'target_type': getattr(domain, 'target_type', None),
 			'subdomain_id': subdomain.id,
 			'subdomain_name': subdomain.name,
 			'subdomain_http_url': subdomain.http_url,
@@ -934,7 +980,9 @@ def resume_scan_temporal(scan_id, auto=False):
 	"""Resume a scan from the last completed task.
 
 	1. Identifies completed tasks by checking ScanActivity records.
-	2. Spawns MasterScanWorkflow with only the remaining pipeline tasks.
+	2. For domain targets, spawns MasterScanWorkflow with remaining pipeline tasks.
+	   For typed targets (ip/cidr/email/...), restarts RoutedScanWorkflow with the
+	   same routed child — typed pipelines are not MasterScan tier resumes.
 
 	Args:
 		scan_id (int): ScanHistory primary key.
@@ -943,60 +991,80 @@ def resume_scan_temporal(scan_id, auto=False):
 	"""
 	from reNgine.temporal_client import TemporalClientProvider, run_and_close
 	from reNgine.task_plan import canonical_scan_task_name
+	from reNgine.target_router import (
+		route_target_to_workflow,
+		resolve_effective_target_type,
+	)
 	import asyncio
 
 	scan = ScanHistory.objects.get(id=scan_id)
+	domain = scan.domain
+
+	effective_type = resolve_effective_target_type(
+		domain.name if domain else '',
+		stored_type=getattr(domain, 'target_type', None) if domain else None,
+		ip_address_cidr=getattr(domain, 'ip_address_cidr', None) if domain else None,
+	)
+	routed_workflow_name, _ = route_target_to_workflow(
+		domain.name if domain else '',
+		target_type=effective_type,
+		scan_history_id=scan.id,
+		yaml_configuration={},
+		ip_address_cidr=getattr(domain, 'ip_address_cidr', None) if domain else None,
+	)
+	is_routed = routed_workflow_name != 'MasterScanWorkflow'
 	
 	# Mark genuinely-running activities as failed; leave INITIATED rows intact so
 	# run-2 can claim them — they were never started and are not real failures.
 	scan.scanactivity_set.filter(status=RUNNING_TASK).update(status=FAILED_TASK)
 
-	# Calculate completed tasks
-	completed_activities = scan.scanactivity_set.filter(status=SUCCESS_TASK).values_list('name', flat=True)
-	completed_tasks = set(completed_activities)
-
-	# Filter the scan's original task list (tasks may be NULL for old/broken scans).
-	# Drop YAML resource keys (threads, timeout, rate_limit, ...) that are not
-	# pipeline tasks — otherwise a resume re-runs MasterScanWorkflow with junk
-	# names and YAML-defaulted Vigolium/harvest still fires.
 	remaining_tasks = []
-	seen = set()
-	for raw_name in (scan.tasks or []):
-		name = canonical_scan_task_name(raw_name)
-		if not name or name in completed_tasks or name in seen:
-			continue
-		seen.add(name)
-		remaining_tasks.append(name)
+	if not is_routed:
+		# Calculate completed tasks (MasterScan resume path only)
+		completed_activities = scan.scanactivity_set.filter(status=SUCCESS_TASK).values_list('name', flat=True)
+		completed_tasks = set(completed_activities)
 
-	# Reset FAILED rows for tasks that will be retried back to INITIATED so:
-	# (a) _create_scan_activity can claim the existing row rather than creating
-	#     a tier-less duplicate, and (b) the progress serializer no longer counts
-	#     those tiers as completed, giving the UI an accurate picture immediately.
-	if remaining_tasks:
-		scan.scanactivity_set.filter(
-			status=FAILED_TASK,
-			name__in=remaining_tasks,
-		).update(
-			status=INITIATED_TASK,
-			time_started=None,
-			time_ended=None,
-			error_message=None,
-		)
+		# Filter the scan's original task list (tasks may be NULL for old/broken scans).
+		# Drop YAML resource keys (threads, timeout, rate_limit, ...) that are not
+		# pipeline tasks — otherwise a resume re-runs MasterScanWorkflow with junk
+		# names and YAML-defaulted Vigolium/harvest still fires.
+		seen = set()
+		for raw_name in (scan.tasks or []):
+			name = canonical_scan_task_name(raw_name)
+			if not name or name in completed_tasks or name in seen:
+				continue
+			seen.add(name)
+			remaining_tasks.append(name)
 
-	if not remaining_tasks:
-		failed_names = _unsuccessful_task_names(scan)
-		if failed_names:
-			logger.info(
-				"Scan %s has no remaining pipeline tasks but failed %s — retrying those only",
-				scan_id, failed_names,
+		# Reset FAILED rows for tasks that will be retried back to INITIATED so:
+		# (a) _create_scan_activity can claim the existing row rather than creating
+		#     a tier-less duplicate, and (b) the progress serializer no longer counts
+		#     those tiers as completed, giving the UI an accurate picture immediately.
+		if remaining_tasks:
+			scan.scanactivity_set.filter(
+				status=FAILED_TASK,
+				name__in=remaining_tasks,
+			).update(
+				status=INITIATED_TASK,
+				time_started=None,
+				time_ended=None,
+				error_message=None,
 			)
-			retry_failed_tasks_temporal(scan, auto=auto)
+
+		if not remaining_tasks:
+			failed_names = _unsuccessful_task_names(scan)
+			if failed_names:
+				logger.info(
+					"Scan %s has no remaining pipeline tasks but failed %s — retrying those only",
+					scan_id, failed_names,
+				)
+				retry_failed_tasks_temporal(scan, auto=auto)
+				return
+			logger.info("Scan %s has no remaining tasks to resume.", scan_id)
+			scan.scan_status = SUCCESS_TASK
+			scan.stop_scan_date = timezone.now()
+			scan.save()
 			return
-		logger.info("Scan %s has no remaining tasks to resume.", scan_id)
-		scan.scan_status = SUCCESS_TASK
-		scan.stop_scan_date = timezone.now()
-		scan.save()
-		return
 		
 	# Update scan status. Clear stop_scan_date so recover_stuck_scans can find
 	# this scan if the container crashes again.
@@ -1022,9 +1090,22 @@ def resume_scan_temporal(scan_id, auto=False):
 		'domain_id': scan.domain.id,
 		'results_dir': scan.results_dir,
 		'yaml_configuration': yaml_config,
-		'tasks': remaining_tasks,
-		'resume_from_remaining': True,
+		'tasks': remaining_tasks if not is_routed else (scan.tasks or []),
+		'resume_from_remaining': not is_routed,
 	}
+
+	workflow_to_start = 'MasterScanWorkflow'
+	if is_routed:
+		routed_name, router_ctx = route_target_to_workflow(
+			domain.name,
+			target_type=effective_type,
+			scan_history_id=scan.id,
+			yaml_configuration=yaml_config,
+			ip_address_cidr=getattr(domain, 'ip_address_cidr', None),
+		)
+		ctx.update(router_ctx)
+		ctx['routed_workflow'] = routed_name
+		workflow_to_start = 'RoutedScanWorkflow'
 	
 	workflow_id = _next_resume_workflow_id(scan)
 
@@ -1057,7 +1138,7 @@ def resume_scan_temporal(scan_id, auto=False):
 					logger.warning("Could not cancel old workflow %s: %s", candidate, e)
 
 		await client.start_workflow(
-			"MasterScanWorkflow",
+			workflow_to_start,
 			args=[ctx],
 			id=workflow_id,
 			task_queue="python-orchestrator-queue",
@@ -1076,12 +1157,18 @@ def resume_scan_temporal(scan_id, auto=False):
 		defaults={
 			'scan_history': scan,
 			'run_id': workflow_id,
-			'workflow_type': 'MasterScanWorkflow',
+			'workflow_type': workflow_to_start,
 			'status': 'RUNNING',
 		}
 	)
 	
-	logger.info("Resumed scan %s with remaining tasks: %s", scan_id, remaining_tasks)
+	if is_routed:
+		logger.info(
+			"Resumed routed scan %s via %s (child=%s)",
+			scan_id, workflow_to_start, ctx.get('routed_workflow'),
+		)
+	else:
+		logger.info("Resumed scan %s with remaining tasks: %s", scan_id, remaining_tasks)
 
 
 # Workflow IDs that are infrastructure / schedules, never scan tool work.

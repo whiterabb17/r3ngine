@@ -8,7 +8,7 @@ Covers:
   - target_router.route_target_to_workflow dispatch table
   - target_router.infer_target_type auto-detection
 """
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.test import TestCase
 
@@ -323,3 +323,127 @@ class TestInferTargetType(TestCase):
     def test_empty_string_defaults_to_domain(self):
         from reNgine.target_router import infer_target_type
         self.assertEqual(infer_target_type(''), 'domain')
+
+
+# ---------------------------------------------------------------------------
+# Effective-type fallback + ctx adapter
+# ---------------------------------------------------------------------------
+
+class TestResolveEffectiveTargetType(TestCase):
+    def test_explicit_non_domain_type_wins(self):
+        from reNgine.target_router import resolve_effective_target_type
+        self.assertEqual(
+            resolve_effective_target_type('1.2.3.4', stored_type='host'),
+            'host',
+        )
+
+    def test_legacy_domain_row_with_ip_name_infers_ip(self):
+        from reNgine.target_router import resolve_effective_target_type
+        self.assertEqual(
+            resolve_effective_target_type('192.0.2.1', stored_type='domain'),
+            'ip',
+        )
+
+    def test_legacy_domain_row_with_matching_cidr_field(self):
+        from reNgine.target_router import resolve_effective_target_type
+        self.assertEqual(
+            resolve_effective_target_type(
+                '10.0.0.1',
+                stored_type='domain',
+                ip_address_cidr='10.0.0.1',
+            ),
+            'ip',
+        )
+
+    def test_stale_cidr_field_does_not_reclassify_domain_name(self):
+        from reNgine.target_router import resolve_effective_target_type
+        self.assertEqual(
+            resolve_effective_target_type(
+                'example.com',
+                stored_type='domain',
+                ip_address_cidr='10.0.0.0/24',
+            ),
+            'domain',
+        )
+
+    def test_cidr_name_infers_cidr(self):
+        from reNgine.target_router import resolve_effective_target_type
+        self.assertEqual(
+            resolve_effective_target_type('10.0.0.0/24', stored_type='domain'),
+            'cidr',
+        )
+
+
+class TestAdaptRouterCtx(TestCase):
+    def test_ip_sets_host_and_hosts(self):
+        from reNgine.target_router import route_target_to_workflow
+        _, ctx = route_target_to_workflow('192.0.2.9', 'ip')
+        self.assertEqual(ctx['target'], '192.0.2.9')
+        self.assertEqual(ctx['host'], '192.0.2.9')
+        self.assertEqual(ctx['hosts'], ['192.0.2.9'])
+
+    def test_host_sets_hosts(self):
+        from reNgine.target_router import route_target_to_workflow
+        _, ctx = route_target_to_workflow('edge.example.com', 'host')
+        self.assertEqual(ctx['host'], 'edge.example.com')
+        self.assertEqual(ctx['hosts'], ['edge.example.com'])
+
+
+class TestSubscanCtxEnrichment(TestCase):
+    def test_host_recon_prefers_subdomain_name(self):
+        from reNgine.target_router import enrich_host_recon_subscan_ctx
+        ctx = enrich_host_recon_subscan_ctx({
+            'subdomain_name': '192.0.2.55',
+            'domain_name': 'example.com',
+        })
+        self.assertEqual(ctx['target'], '192.0.2.55')
+        self.assertEqual(ctx['host'], '192.0.2.55')
+        self.assertEqual(ctx['hosts'], ['192.0.2.55'])
+        self.assertEqual(ctx['target_type'], 'ip')
+
+    def test_host_recon_preserves_explicit_ip_type(self):
+        from reNgine.target_router import enrich_host_recon_subscan_ctx
+        ctx = enrich_host_recon_subscan_ctx({
+            'subdomain_name': 'edge.example.com',
+            'target_type': 'ip',
+        })
+        self.assertEqual(ctx['target_type'], 'ip')
+
+    def test_cidr_recon_prefers_ip_address_cidr(self):
+        from reNgine.target_router import enrich_cidr_recon_subscan_ctx
+        ctx = enrich_cidr_recon_subscan_ctx({
+            'ip_address_cidr': '10.0.0.0/24',
+            'domain_name': '10.0.0.0/24',
+            'subdomain_name': 'ignored',
+        })
+        self.assertEqual(ctx['cidr'], '10.0.0.0/24')
+        self.assertEqual(ctx['target_type'], 'cidr')
+
+
+class TestStoreIpPersistsTargetType(TestCase):
+    def setUp(self):
+        self.project = Project.objects.create(
+            name='StoreIpProject',
+            slug='store-ip-project',
+            insert_date='2026-01-01T00:00:00Z',
+        )
+
+    @patch('reNgine.temporal_client.TemporalClientProvider.get_client', new_callable=AsyncMock)
+    def test_store_ip_sets_target_type_ip(self, mock_get_client):
+        from reNgine.utils.database import store_ip
+        from targetApp.models import Domain
+
+        mock_client = AsyncMock()
+        mock_get_client.return_value = mock_client
+
+        domain = store_ip(
+            '198.51.100.10',
+            self.project,
+            description='ip target',
+            h1_team_handle=None,
+        )
+
+        self.assertIsNotNone(domain)
+        refreshed = Domain.objects.get(pk=domain.pk)
+        self.assertEqual(refreshed.target_type, 'ip')
+        self.assertEqual(refreshed.ip_address_cidr, '198.51.100.10')

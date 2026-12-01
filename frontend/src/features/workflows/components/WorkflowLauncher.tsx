@@ -43,9 +43,39 @@ const CATEGORY_ORDER: WorkflowMeta['category'][] = [
 ];
 
 /**
- * Map inputType to the correct StartWorkflowPayload key.
+ * Map inputType to the correct StartWorkflowPayload key + target_type.
  * cidr → cidr, domain → domain, url/path/ip/email/username → target
  */
+function inferTargetType(inputType: WorkflowMeta['inputType'], value: string): string {
+  switch (inputType) {
+    case 'cidr':
+      return 'cidr';
+    case 'domain':
+      return 'domain';
+    case 'url':
+      return 'url';
+    case 'ip': {
+      // Host recon accepts hostname or IP — prefer ip when the value parses as one.
+      const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
+      const looksIpv4 = Boolean(
+        ipv4 && ipv4.slice(1).every((octet) => Number(octet) <= 255)
+      );
+      if (looksIpv4 || (value.includes(':') && !value.includes(' '))) {
+        return 'ip';
+      }
+      return 'host';
+    }
+    case 'email':
+      return 'email';
+    case 'username':
+      return value.includes('@') ? 'email' : 'username';
+    case 'path':
+      return 'code_path';
+    default:
+      return 'domain';
+  }
+}
+
 function buildPayload(
   meta: WorkflowMeta,
   targetValue: string,
@@ -56,6 +86,8 @@ function buildPayload(
   if (profileName) {
     payload.profile_name = profileName;
   }
+
+  payload.target_type = inferTargetType(meta.inputType, targetValue);
 
   switch (meta.inputType) {
     case 'cidr':

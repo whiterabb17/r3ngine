@@ -11,6 +11,12 @@ from targetApp.models import Organization, Domain
 from startScan.models import EndPoint, IpAddress
 from reNgine.settings import LOGGING
 from reNgine.common_func import *
+from reNgine.definitions import (
+	TARGET_TYPE_DOMAIN,
+	TARGET_TYPE_HOST,
+	TARGET_TYPE_IP,
+	TARGET_TYPE_URL,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +39,7 @@ def bulk_import_targets(
 		Used to import targets in reNgine
 
 		Args:
-			targets (list[dict]): list of targets to import, [{'target': 'target1.com', 'description': 'desc1'}, ...]
+			targets (list[dict]): list of targets to import, [{'name': 'target1.com', 'description': 'desc1', 'target_type': 'domain'}, ...]
 			project_slug (str): slug of the project
 			organization_name (str): name of the organization to tag these targets
 			org_description (str): description of the organization
@@ -62,6 +68,7 @@ def bulk_import_targets(
 	for target in targets:
 		name = target.get('name', '').strip()
 		description = target.get('description', '')
+		explicit_type = target.get('target_type') or None
 		
 		if not name:
 			logger.warning("Skipping target with empty name")
@@ -74,11 +81,26 @@ def bulk_import_targets(
 		logger.info("%s | Domain? %s | IP? %s | URL? %s", name, is_domain, is_ip, is_url)
 
 		if is_domain:
-			target_obj = store_domain(name, project, description, h1_team_handle, starting_point_path, excluded_paths, in_scope_ips, secondary_domains)
+			target_type = explicit_type or TARGET_TYPE_DOMAIN
+			if target_type not in (TARGET_TYPE_DOMAIN, TARGET_TYPE_HOST, TARGET_TYPE_URL):
+				target_type = TARGET_TYPE_DOMAIN
+			target_obj = store_domain(
+				name, project, description, h1_team_handle,
+				starting_point_path, excluded_paths, in_scope_ips, secondary_domains,
+				target_type=target_type,
+			)
 		elif is_url:
-			target_obj = store_url(name, project, description, h1_team_handle, starting_point_path, excluded_paths, in_scope_ips, secondary_domains)
+			target_obj = store_url(
+				name, project, description, h1_team_handle,
+				starting_point_path, excluded_paths, in_scope_ips, secondary_domains,
+				target_type=explicit_type or TARGET_TYPE_URL,
+			)
 		elif is_ip:
-			target_obj = store_ip(name, project, description, h1_team_handle, starting_point_path, excluded_paths, in_scope_ips, secondary_domains)
+			target_obj = store_ip(
+				name, project, description, h1_team_handle,
+				starting_point_path, excluded_paths, in_scope_ips, secondary_domains,
+				target_type=explicit_type or TARGET_TYPE_IP,
+			)
 		else:
 			logger.warning("%s is not supported by reNgine", name)
 			continue
@@ -132,7 +154,7 @@ def remove_wildcard(input_string):
 	"""
 	return re.sub(r'^\*\.', '', input_string)
 
-def store_domain(domain_name, project, description, h1_team_handle, starting_point_path=None, excluded_paths=None, in_scope_ips=None, secondary_domains=None):
+def store_domain(domain_name, project, description, h1_team_handle, starting_point_path=None, excluded_paths=None, in_scope_ips=None, secondary_domains=None, target_type=TARGET_TYPE_DOMAIN):
 	"""
 		This function is used to store domain in reNgine
 	"""
@@ -140,8 +162,14 @@ def store_domain(domain_name, project, description, h1_team_handle, starting_poi
 
 	if existing_domain:
 		logger.info("Domain %s already exists. Updating project if necessary.", domain_name)
+		changed = False
 		if existing_domain.project != project:
 			existing_domain.project = project
+			changed = True
+		if target_type and existing_domain.target_type != target_type:
+			existing_domain.target_type = target_type
+			changed = True
+		if changed:
 			existing_domain.save()
 		return existing_domain
 	
@@ -156,24 +184,32 @@ def store_domain(domain_name, project, description, h1_team_handle, starting_poi
 		starting_point_path=starting_point_path,
 		excluded_paths=excluded_paths or [],
 		in_scope_ips=in_scope_ips,
-		secondary_domains=secondary_domains
+		secondary_domains=secondary_domains,
+		target_type=target_type or TARGET_TYPE_DOMAIN,
 	)
 
 	logger.info("Added new domain %s", new_domain.name)
 
 	return new_domain
 
-def store_url(url, project, description, h1_team_handle, starting_point_path=None, excluded_paths=None, in_scope_ips=None, secondary_domains=None):
+def store_url(url, project, description, h1_team_handle, starting_point_path=None, excluded_paths=None, in_scope_ips=None, secondary_domains=None, target_type=TARGET_TYPE_URL):
 	parsed_url = urlparse(url)
 	http_url = parsed_url.geturl()
 	domain_name = parsed_url.netloc
+	effective_type = target_type or TARGET_TYPE_URL
 
 	domain = Domain.objects.filter(name=domain_name).first()
 
 	if domain:
 		logger.info("Domain %s already exists. Updating project if necessary.", domain_name)
+		changed = False
 		if domain.project != project:
 			domain.project = project
+			changed = True
+		if domain.target_type != effective_type:
+			domain.target_type = effective_type
+			changed = True
+		if changed:
 			domain.save()
 
 	else:
@@ -186,7 +222,8 @@ def store_url(url, project, description, h1_team_handle, starting_point_path=Non
 			starting_point_path=starting_point_path,
 			excluded_paths=excluded_paths or [],
 			in_scope_ips=in_scope_ips,
-			secondary_domains=secondary_domains
+			secondary_domains=secondary_domains,
+			target_type=effective_type,
 		)
 		logger.info("Added new domain %s", domain.name)
 
@@ -197,14 +234,24 @@ def store_url(url, project, description, h1_team_handle, starting_point_path=Non
 
 	return domain
 
-def store_ip(ip_address, project, description, h1_team_handle, starting_point_path=None, excluded_paths=None, in_scope_ips=None, secondary_domains=None):
+def store_ip(ip_address, project, description, h1_team_handle, starting_point_path=None, excluded_paths=None, in_scope_ips=None, secondary_domains=None, target_type=TARGET_TYPE_IP):
+	effective_type = target_type or TARGET_TYPE_IP
 
 	domain = Domain.objects.filter(name=ip_address).first()
 	
 	if domain:
 		logger.info("Domain %s already exists. Updating project if necessary.", ip_address)
+		changed = False
 		if domain.project != project:
 			domain.project = project
+			changed = True
+		if domain.target_type != effective_type:
+			domain.target_type = effective_type
+			changed = True
+		if not domain.ip_address_cidr:
+			domain.ip_address_cidr = ip_address
+			changed = True
+		if changed:
 			domain.save()
 	else:
 		domain = Domain.objects.create(
@@ -217,7 +264,8 @@ def store_ip(ip_address, project, description, h1_team_handle, starting_point_pa
 			starting_point_path=starting_point_path,
 			excluded_paths=excluded_paths or [],
 			in_scope_ips=in_scope_ips,
-			secondary_domains=secondary_domains
+			secondary_domains=secondary_domains,
+			target_type=effective_type,
 		)
 		logger.info("Added new domain %s", domain.name)
 	

@@ -855,3 +855,75 @@ class URLAuthExtractWorkflow:
             retry_policy=_RETRY_INTERNAL,
             task_queue="python-orchestrator-queue",
         )
+
+
+@workflow.defn(name="RoutedScanWorkflow")
+class RoutedScanWorkflow:
+    """Lifecycle wrapper for non-MasterScan Start Scan routes.
+
+    Runs the typed child workflow from ``ctx['routed_workflow']``, then always
+    finalizes ScanHistory via SendScanNotificationActivity so routed scans do
+    not stay RUNNING after HostRecon / UserHunt / CIDR / etc complete.
+
+    Finalize uses ``force_scan_status`` so missing/failed children cannot be
+    marked SUCCESS when there are zero ScanActivity rows.
+    """
+
+    @workflow.run
+    async def run(self, ctx: dict) -> bool:
+        from temporalio.common import RetryPolicy
+
+        # Match reNgine.definitions (avoid Django imports in the workflow sandbox).
+        SUCCESS_TASK = 2
+        FAILED_TASK = 0
+
+        async def _finalize(force_status: int) -> None:
+            await workflow.execute_activity(
+                "SendScanNotificationActivity",
+                {**ctx, 'force_scan_status': force_status},
+                start_to_close_timeout=timedelta(minutes=5),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_INTERNAL,
+                task_queue="python-orchestrator-queue",
+            )
+
+        routed_workflow = ctx.get('routed_workflow')
+        if not routed_workflow:
+            workflow.logger.error(
+                "RoutedScanWorkflow missing routed_workflow for scan_id=%s",
+                ctx.get('scan_history_id'),
+            )
+            await _finalize(FAILED_TASK)
+            return False
+
+        child_ctx = {k: v for k, v in ctx.items() if k != 'routed_workflow'}
+        child_id = (
+            f"{workflow.info().workflow_id}-"
+            f"{workflow.info().run_id[:8]}-"
+            f"{str(routed_workflow).lower()}"
+        )
+
+        try:
+            await workflow.execute_child_workflow(
+                routed_workflow,
+                child_ctx,
+                id=child_id,
+                task_queue="python-orchestrator-queue",
+                execution_timeout=timedelta(days=7),
+                run_timeout=timedelta(days=7),
+                retry_policy=RetryPolicy(maximum_attempts=1),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            workflow.logger.error(
+                "RoutedScanWorkflow child %s failed for scan_id=%s: %s",
+                routed_workflow,
+                ctx.get('scan_history_id'),
+                exc,
+            )
+            await _finalize(FAILED_TASK)
+            return False
+
+        await _finalize(SUCCESS_TASK)
+        return True
