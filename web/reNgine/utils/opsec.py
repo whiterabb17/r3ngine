@@ -2,6 +2,7 @@ import os
 import random
 import logging
 import re
+import shlex
 import tempfile
 import subprocess
 import json
@@ -212,10 +213,17 @@ class OpSecManager:
         return f"{cmd} {' '.join(flags)}" if flags else cmd
 
     def _apply_misconfig_mapper(self, cmd: str, proxy_ip=None) -> str:
-        flags = []
+        # Current misconfig-mapper CLI uses -headers with ";;"-separated values,
+        # not the httpx/nuclei-style -H flag (which errors: flag provided but not defined).
+        headers: list[str] = []
         if self.settings.enable_random_ua:
-            flags.append(f"-H 'User-Agent: {self.get_random_ua(proxy_ip)}'")
-        return f"{cmd} {' '.join(flags)}" if flags else cmd
+            headers.append(f"User-Agent: {self.get_random_ua(proxy_ip)}")
+        if self.settings.enable_waf_bypass:
+            headers.extend(self.get_waf_headers(proxy_ip))
+        if not headers:
+            return cmd
+        joined = ";; ".join(headers)
+        return f"{cmd} -headers {shlex.quote(joined)}"
 
     def _apply_metagoofil(self, cmd: str, proxy_ip=None) -> str:
         # metagoofil does not support per-request UA; stealth is handled by proxy routing
