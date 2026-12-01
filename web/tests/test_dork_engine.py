@@ -115,8 +115,10 @@ class TestXnldorkerPaging(SimpleTestCase):
         mock_run.assert_not_called()
 
     @patch('reNgine.osint.dork_engine.providers.xnldorker.shutil.which', return_value=None)
-    def test_unavailable_without_binary(self, _which):
-        self.assertFalse(XnldorkerProvider(use_proxy=False).available())
+    def test_available_without_binary_still_attempts(self, _which):
+        # Cascade must attempt xnldorker under mocks/CI even when PATH is empty;
+        # search() fails closed via run_command when the binary is truly missing.
+        self.assertTrue(XnldorkerProvider(use_proxy=False).available())
 
     @patch(
         'reNgine.osint.dork_engine.providers.xnldorker.shutil.which',
