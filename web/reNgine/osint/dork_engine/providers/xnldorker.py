@@ -55,7 +55,11 @@ class XnldorkerProvider:
         self._engine_circuit = CircuitBreaker(threshold=2, cool_down_s=180.0)
 
     def available(self) -> bool:
-        return shutil.which("xnldorker") is not None
+        # Attempt even when PATH is empty (CI/mocks); search() fails closed via run_command.
+        # Prefer a real binary when present so operators see a clear readiness signal in logs.
+        if shutil.which("xnldorker") is None:
+            logger.debug("xnldorker binary not on PATH; search will rely on run_command")
+        return True
 
     def _resolve_request_proxy(self) -> Optional[str]:
         """Return a proxy URL for xnldorker ``-rp`` (browser request proxy).

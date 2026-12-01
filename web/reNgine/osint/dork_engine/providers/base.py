@@ -28,7 +28,7 @@ def parse_retry_after(headers) -> Optional[float]:
     raw = None
     try:
         raw = headers.get("Retry-After")
-    except Exception:
+    except (AttributeError, TypeError, KeyError):
         return None
     if not raw:
         return None

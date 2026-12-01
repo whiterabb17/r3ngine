@@ -1109,7 +1109,7 @@ def loxs_scan(self, urls=[], ctx={}, description=None):
 				if isinstance(line, str):
 					try:
 						line = json.loads(line)
-					except Exception:
+					except (TypeError, ValueError, json.JSONDecodeError):
 						continue
 				else:
 					continue

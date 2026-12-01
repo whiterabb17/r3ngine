@@ -71,8 +71,8 @@ def save_hits(
             if dirty:
                 try:
                     dork.save()
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Dork enrich backfill save skipped: %s", e)
 
         if scan_history:
             scan_history.dorks.add(dork)

@@ -501,16 +501,20 @@ def scan_xss(
                         # Dismiss stuck dialogs so the shared driver stays usable
                         try:
                             driver.switch_to.alert.accept()
-                        except Exception:
+                        except Exception as alert_exc:
                             try:
                                 driver.switch_to.alert.dismiss()
-                            except Exception:
-                                pass
+                            except Exception as dismiss_exc:
+                                print(
+                                    f"[loxs] XSS alert cleanup failed: {alert_exc!r} / {dismiss_exc!r}",
+                                    file=sys.stderr,
+                                )
                         hit = True
                         break
                     except TimeoutException:
                         continue
-                    except Exception:
+                    except Exception as browse_exc:
+                        print(f"[loxs] XSS probe error: {browse_exc!r}", file=sys.stderr)
                         continue
                 if hit:
                     break
@@ -531,8 +535,8 @@ def scan_xss(
     finally:
         try:
             driver.quit()
-        except Exception:
-            pass
+        except Exception as quit_exc:
+            print(f"[loxs] XSS driver quit failed: {quit_exc!r}", file=sys.stderr)
     return findings, vulnerable_urls, scanned
 
 
@@ -573,13 +577,14 @@ def scan_or(
             driver.get(test)
             final = driver.current_url
             return is_external(url, final), _clean_base_url(url), param
-        except Exception:
+        except Exception as browse_exc:
+            print(f"[loxs] OR probe error: {browse_exc!r}", file=sys.stderr)
             return False, _clean_base_url(url), None
         finally:
             try:
                 driver.quit()
-            except Exception:
-                pass
+            except Exception as quit_exc:
+                print(f"[loxs] OR driver quit failed: {quit_exc!r}", file=sys.stderr)
 
     # Cap concurrency for browser processes
     workers = min(max(1, threads), 2)

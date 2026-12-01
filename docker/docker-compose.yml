@@ -409,7 +409,7 @@ services:
   # Enable with COMPOSE_PROFILES=...,searxng. Scans work without it via xnldorker.
   searxng:
     profiles: ["searxng"]
-    image: docker.io/searxng/searxng:latest
+    image: docker.io/searxng/searxng:2026.11.30-ac80ddb03
     restart: always
     logging: *default-logging
     volumes:
