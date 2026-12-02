@@ -539,10 +539,39 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # msftrecon — Microsoft 365 / Azure tenant mapping (confirmed working 2026-07-01)
 # Not on PyPI; installed via git clone + uv venv into /usr/src/github/msftrecon
 # Invoked as: /usr/src/github/msftrecon/.venv/bin/python3 msftrecon/msftrecon.py -d <domain> -j
+# Patch: get_domains referenced undefined `args` (NameError on network failure).
 RUN git clone https://github.com/Arcanum-Sec/msftrecon /usr/src/github/msftrecon \
     && cd /usr/src/github/msftrecon \
     && uv venv \
-    && uv pip install -r requirements.txt
+    && uv pip install -r requirements.txt \
+    && python3 - <<'PY'
+from pathlib import Path
+path = Path('/usr/src/github/msftrecon/msftrecon/msftrecon.py')
+code = path.read_text(encoding='utf-8')
+if 'self.json = args.json' not in code:
+    code = code.replace(
+        'self.debug = args.debug',
+        'self.debug = args.debug\n        self.json = args.json',
+        1,
+    )
+old = '''        except Exception:
+            if args.json: 
+                print(json.dumps({"error":"Unable to execute request. Wrong domain"},indent=1))
+            else:
+                print("[-] Unable to execute request. Wrong domain?")
+            exit()'''
+new = '''        except Exception:
+            if self.json:
+                self.domains = []
+                self.tenant_name = ""
+                return
+            print("[-] Unable to execute request. Wrong domain?")
+            exit()'''
+if old not in code:
+    raise SystemExit('msftrecon patch target not found')
+path.write_text(code.replace(old, new, 1), encoding='utf-8')
+print('msftrecon NameError patch applied')
+PY
 
 # porch-pirate — Postman workspace leak discovery (confirmed working 2026-07-01)
 # Binary installed as: porch-pirate

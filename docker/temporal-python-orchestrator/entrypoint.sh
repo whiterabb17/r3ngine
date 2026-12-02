@@ -147,6 +147,50 @@ print('[entrypoint] SwaggerSpy regex patch applied')
 EOF
 fi
 
+# Temporary fix for msftrecon get_domains NameError (args.json outside main).
+# Upstream still references module-level `args` inside AzureRecon.get_domains;
+# store the flag on self and soft-fail in JSON mode so OSINT can continue.
+if [ -f "/usr/src/github/msftrecon/msftrecon/msftrecon.py" ] && \
+   grep -qF "if args.json:" /usr/src/github/msftrecon/msftrecon/msftrecon.py; then
+  python3 << 'EOF'
+import re
+path = '/usr/src/github/msftrecon/msftrecon/msftrecon.py'
+with open(path, 'r', encoding='utf-8') as f:
+    code = f.read()
+if 'self.json = args.json' not in code:
+    code = code.replace(
+        'self.debug = args.debug',
+        'self.debug = args.debug\n        self.json = args.json',
+        1,
+    )
+pattern = re.compile(
+    r'except Exception:\s*\n'
+    r'[ \t]*if args\.json:\s*\n'
+    r'[ \t]*print\(json\.dumps\(\{"error":"Unable to execute request\. Wrong domain"\},indent=1\)\)\s*\n'
+    r'[ \t]*else:\s*\n'
+    r'[ \t]*print\("\[-\] Unable to execute request\. Wrong domain\?"\)\s*\n'
+    r'[ \t]*exit\(\)',
+    re.M,
+)
+replacement = (
+    'except Exception:\n'
+    '            if self.json:\n'
+    '                # Soft-fail in JSON mode so run_all_checks can still emit results.\n'
+    '                self.domains = []\n'
+    '                self.tenant_name = ""\n'
+    '                return\n'
+    '            print("[-] Unable to execute request. Wrong domain?")\n'
+    '            exit()'
+)
+code, n = pattern.subn(replacement, code, count=1)
+if n != 1:
+    raise SystemExit('msftrecon patch target not found')
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(code)
+print('[entrypoint] msftrecon args.json NameError patch applied')
+EOF
+fi
+
 
 # update whatportis
 if [ "$RUN_TOOL_UPDATES" = "1" ]; then
