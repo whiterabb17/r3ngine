@@ -90,6 +90,7 @@ def _resolve_scoped_http_targets(self, urls, ctx):
 	"""Resolve HTTP targets, preferring explicit urls then subdomain-scoped DB URLs.
 
 	Subscans must never fall back to the apex domain when a subdomain is in ctx.
+	Uses resolve_target_http_url so HTTP-only hosts get an ``http://`` prefix.
 	"""
 	if urls:
 		return list(urls)
@@ -101,14 +102,17 @@ def _resolve_scoped_http_targets(self, urls, ctx):
 		(getattr(subdomain, 'name', None) or '').strip()
 		or (ctx.get('subdomain_name') or '').strip()
 	)
-	http_url = (ctx.get('subdomain_http_url') or '').strip()
-	if http_url:
-		return [http_url]
-	if name:
-		return [f'https://{name}']
+	resolved = resolve_target_http_url(
+		name,
+		preferred_url=(ctx.get('subdomain_http_url') or '').strip() or None,
+		subdomain=subdomain,
+		ctx=ctx,
+	)
+	if resolved:
+		return [resolved]
 	domain = getattr(self, 'domain', None)
 	if domain and getattr(domain, 'name', None):
-		return [f'https://{domain.name}']
+		return [resolve_target_http_url(domain.name, ctx=ctx) or f'https://{domain.name}']
 	return []
 
 
@@ -1858,7 +1862,9 @@ def smugglex_scan(self, urls=[], ctx={}, description=None):
 		logger.warning('smugglex: no endpoints to scan, skipping.')
 		return
 
-	proxy = get_random_proxy()
+	# SmuggleX only supports HTTP CONNECT proxies (http:// / https://); SOCKS
+	# schemes fail input validation before any checks run.
+	proxy = get_random_proxy(http_only=True)
 	output_json = f"{self.results_dir}/smugglex_output.json"
 	cmd = f"cat {input_path} | smugglex --json -o {output_json}"
 

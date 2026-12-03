@@ -8,7 +8,8 @@ from reNgine.common_func import (
     get_random_proxy,
     save_vulnerability,
     record_exists,
-    get_subdomain_from_url
+    get_subdomain_from_url,
+    resolve_target_http_url,
 )
 from dashboard.models import WpScanAPIKey
 from scanEngine.models import Proxy
@@ -452,9 +453,16 @@ def wpscan_scan(self, urls=[], ctx={}, description=None):
     api_key = api_key_obj.key if api_key_obj else None
 
     # Determine targets — narrow to only WordPress-positive subdomains.
+    # Prefer discovered http_url / alive HTTP-only scheme over hardcoding https://.
     targets = []
     if getattr(self, 'subdomain', None):
-        targets.append((f"https://{self.subdomain.name}/", self.subdomain))
+        target_url = resolve_target_http_url(
+            self.subdomain.name,
+            subdomain=self.subdomain,
+            ctx=getattr(self, 'ctx', None) or {},
+            trailing_slash=True,
+        ) or f"https://{self.subdomain.name}/"
+        targets.append((target_url, self.subdomain))
     elif urls:
         # Targeted scan on specific URLs
         for url in urls:
@@ -476,7 +484,12 @@ def wpscan_scan(self, urls=[], ctx={}, description=None):
         )
         wp_ids = wp_subdomain_ids | ep_subdomain_ids
         for subdomain in Subdomain.objects.filter(scan_history=self.scan, id__in=wp_ids):
-            targets.append((f"https://{subdomain.name}/", subdomain))
+            target_url = resolve_target_http_url(
+                subdomain.name,
+                subdomain=subdomain,
+                trailing_slash=True,
+            ) or f"https://{subdomain.name}/"
+            targets.append((target_url, subdomain))
 
     if not targets:
         logger.info("No targets found for WPScan.")

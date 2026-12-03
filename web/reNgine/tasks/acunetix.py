@@ -99,7 +99,9 @@ def _normalize_acunetix_target_url(target_url: str, target_name: str) -> str:
 		logger.warning(
 			"Ignoring mismatched Acunetix target URL '%s' for target '%s'. Falling back to the subdomain name.", normalized_url, target_name
 		)
-	return f"https://{target_name}".rstrip('/')
+	return (
+		resolve_target_http_url(target_name) or f"https://{target_name}"
+	).rstrip('/')
 
 
 def _find_acunetix_target(targets_data: dict, target_name: str, target_url: str):
@@ -397,7 +399,17 @@ def acunetix_scan(
 		subdomain_http_url = subdomain.http_url or subdomain_http_url
 
 	target_name = subdomain_name or domain.name
-	target_url = subdomain_http_url or f"https://{target_name}"
+	target_url = resolve_target_http_url(
+		target_name,
+		preferred_url=subdomain_http_url,
+		subdomain=subdomain,
+		ctx={
+			'scan_history_id': scan_history_id,
+			'subdomain_id': subdomain_id,
+			'subdomain_name': subdomain_name,
+			'subdomain_http_url': subdomain_http_url,
+		},
+	) or f"https://{target_name}"
 
 	# Show the exact host on this task's timeline entry — one activity row is
 	# created per Acunetix target, and they are otherwise indistinguishable.
@@ -962,7 +974,11 @@ def acunetix_submit_live_subdomains(
 				return_code=0,
 			)
 		else:
-			pending.append((host, subdomain.http_url or f"https://{host}"))
+			pending.append((
+				host,
+				resolve_target_http_url(host, subdomain=subdomain)
+				or f"https://{host}",
+			))
 	skipped = len(subdomains) - len(pending)
 	# Never-submitted hosts first, then the longest-waiting ones, so with a scan
 	# limit per run the end of a long host list is not starved once the hosts at

@@ -706,11 +706,15 @@ def run_param_discovery_activity(ctx: dict) -> dict:
             urls = [first_url]
             logger.log_line("[CPDE]", "INFO", "Derived seed URL from endpoint records: %s" % first_url)
         else:
-            # Fall back to constructing from domain name
+            # Fall back to constructing from domain name (HTTP-only aware).
+            from reNgine.common_func import resolve_target_http_url
             from targetApp.models import Domain
             domain = Domain.objects.filter(id=ctx.get('domain_id')).first()
             if domain:
-                urls = [f"https://{domain.name}/"]
+                seed = resolve_target_http_url(
+                    domain.name, ctx=ctx, scan_id=scan_id, trailing_slash=True,
+                ) or f"https://{domain.name}/"
+                urls = [seed]
                 logger.log_line("[CPDE]", "INFO", "Derived seed URL from domain: %s" % urls[0])
 
     if not urls:

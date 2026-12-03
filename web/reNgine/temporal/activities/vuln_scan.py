@@ -229,13 +229,16 @@ def run_nuclei_activity(ctx: dict, severity: str = None, tag_batch: list = None)
         urls = singular_urls
     elif endpoint_count == 0:
         # No endpoints from http_crawl — prefer scoped host, then singular urls, then apex.
+        # resolve_target_http_url uses stored/alive scheme evidence (HTTP-only → http://).
+        from reNgine.common_func import resolve_target_http_url
         scan = ScanHistory.objects.filter(pk=scan_id).first()
         scoped = (
             (ctx.get('subdomain_http_url') or '').strip()
             or (singular_urls[0] if singular_urls else '')
-            or (
-                f"https://{ctx.get('subdomain_name')}"
-                if ctx.get('subdomain_name') else ''
+            or resolve_target_http_url(
+                (ctx.get('subdomain_name') or '').strip() or None,
+                ctx=ctx,
+                scan_id=scan_id,
             )
         )
         if scoped:
@@ -246,7 +249,9 @@ def run_nuclei_activity(ctx: dict, severity: str = None, tag_batch: list = None)
                 scan_id, subdomain_id, scoped,
             )
         elif scan and scan.domain and not subdomain_id:
-            root_url = f"https://{scan.domain.name}"
+            root_url = resolve_target_http_url(
+                scan.domain.name, ctx=ctx, scan_id=scan_id,
+            ) or f"https://{scan.domain.name}"
             activity.logger.warning(
                 "[RunNucleiActivity] No endpoints found in DB for scan_id=%s. "
                 "Falling back to root URL: %s",
