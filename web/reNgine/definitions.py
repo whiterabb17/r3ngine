@@ -437,6 +437,8 @@ NAABU_DEFAULT_PORTS = ['top-100']
 
 # nuclei
 NUCLEI_DEFAULT_TEMPLATES_PATH = '/root/nuclei-templates'
+# Non-DAST shell-family templates (Text4Shell / Spring4Shell / Log4Shell sinks)
+NUCLEI_SHELL_FAMILY_TEMPLATES_PATH = '/usr/src/app/reNgine/nuclei_templates/shell_family'
 NUCLEI_SEVERITY_MAP = {
     'info': 0,
     'low': 1,
