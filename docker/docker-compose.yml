@@ -217,6 +217,8 @@ services:
       - ./web/entrypoint.sh:/usr/src/app/entrypoint.sh:ro
       - ./scripts/ensure_dork_engine_runtime.sh:/usr/src/scripts/ensure_dork_engine_runtime.sh:ro
       - ./scripts/ensure_loxs_runtime.sh:/usr/src/scripts/ensure_loxs_runtime.sh:ro
+      - ./scripts/patch_porch_pirate.py:/usr/src/scripts/patch_porch_pirate.py:ro
+      - ./scripts/patch_swaggerspy_json.py:/usr/src/scripts/patch_swaggerspy_json.py:ro
       - assessments_data:/usr/src/assessments
     ports:
       # Loopback only: nginx reaches gunicorn over the compose network, so
@@ -609,6 +611,8 @@ services:
       - ./temporal-python-orchestrator/entrypoint.sh:/usr/src/app/temporal-entrypoint.sh:ro
       - ./scripts/ensure_dork_engine_runtime.sh:/usr/src/scripts/ensure_dork_engine_runtime.sh:ro
       - ./scripts/ensure_loxs_runtime.sh:/usr/src/scripts/ensure_loxs_runtime.sh:ro
+      - ./scripts/patch_porch_pirate.py:/usr/src/scripts/patch_porch_pirate.py:ro
+      - ./scripts/patch_swaggerspy_json.py:/usr/src/scripts/patch_swaggerspy_json.py:ro
     networks:
       - r3ngine_network
     healthcheck:

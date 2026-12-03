@@ -575,6 +575,7 @@ PY
 
 # porch-pirate — Postman workspace leak discovery (confirmed working 2026-07-01)
 # Binary installed as: porch-pirate
+# Soft-fail patch applied later via /usr/src/scripts/patch_porch_pirate.py
 RUN uv tool install git+https://github.com/MandConsultingGroup/porch-pirate --force
 
 # postleaksNg — Postman workspace credential leaks (confirmed working 2026-07-01)
@@ -600,6 +601,7 @@ RUN uv tool install git+https://github.com/xnl-h4ck3r/xnldorker --force \
 # SwaggerSpy — Swagger/OpenAPI spec discovery (confirmed working 2026-07-01)
 # Not on PyPI; installed via git clone + uv venv into /usr/src/github/SwaggerSpy
 # Invoked as: /usr/src/github/SwaggerSpy/.venv/bin/python3 swaggerspy.py <domain>
+# Soft-fail patch applied later via /usr/src/scripts/patch_swaggerspy_json.py
 RUN git clone https://github.com/UndeadSec/SwaggerSpy /usr/src/github/SwaggerSpy \
     && cd /usr/src/github/SwaggerSpy \
     && uv venv \
@@ -749,12 +751,17 @@ COPY docker/temporal-python-orchestrator/entrypoint.sh /usr/src/app/temporal-ent
 COPY docker/temporal-go-executor/entrypoint.sh /usr/src/app/executor-entrypoint.sh
 COPY docker/scripts/ensure_dork_engine_runtime.sh /usr/src/scripts/ensure_dork_engine_runtime.sh
 COPY docker/scripts/ensure_loxs_runtime.sh /usr/src/scripts/ensure_loxs_runtime.sh
+COPY docker/scripts/patch_porch_pirate.py /usr/src/scripts/patch_porch_pirate.py
+COPY docker/scripts/patch_swaggerspy_json.py /usr/src/scripts/patch_swaggerspy_json.py
 # Seed adapter into the baked clone; volume overlay is repaired at entrypoint.
 RUN if [ -f /usr/src/app/tools/loxs/loxs_cli.py ]; then \
       cp /usr/src/app/tools/loxs/loxs_cli.py /usr/src/github/loxs/loxs_cli.py && \
       chmod +x /usr/src/github/loxs/loxs_cli.py && \
       ln -sf /usr/src/github/loxs/loxs_cli.py /usr/local/bin/loxs ; \
     fi
+# Harden porch-pirate / SwaggerSpy against empty API JSON bodies (entrypoint re-applies).
+RUN python3 /usr/src/scripts/patch_porch_pirate.py \
+    && python3 /usr/src/scripts/patch_swaggerspy_json.py
 RUN chmod +x /usr/src/app/entrypoint.sh /usr/src/app/temporal-entrypoint.sh /usr/src/app/executor-entrypoint.sh \
     /usr/src/scripts/ensure_dork_engine_runtime.sh /usr/src/scripts/ensure_loxs_runtime.sh
 

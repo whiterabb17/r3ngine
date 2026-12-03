@@ -147,6 +147,17 @@ print('[entrypoint] SwaggerSpy regex patch applied')
 EOF
 fi
 
+# Soft-fail empty/non-JSON API bodies in porch-pirate and SwaggerSpy.
+# Scripts are baked into the image and also bind-mounted from docker/scripts.
+if [ -f /usr/src/scripts/patch_porch_pirate.py ]; then
+  python3 /usr/src/scripts/patch_porch_pirate.py || \
+    echo "[entrypoint] porch-pirate patch skipped/failed"
+fi
+if [ -f /usr/src/scripts/patch_swaggerspy_json.py ]; then
+  python3 /usr/src/scripts/patch_swaggerspy_json.py || \
+    echo "[entrypoint] SwaggerSpy JSON patch skipped/failed"
+fi
+
 # Temporary fix for msftrecon get_domains NameError (args.json outside main).
 # Upstream still references module-level `args` inside AzureRecon.get_domains;
 # store the flag on self and soft-fail in JSON mode so OSINT can continue.
