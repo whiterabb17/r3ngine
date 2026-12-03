@@ -15,7 +15,10 @@
   - **Free cascade by default** (no paid signup): optional self-hosted SearXNG (`COMPOSE_PROFILES=...,searxng`, `SEARXNG_URL`) then xnldorker multi-engine (DuckDuckGo/Bing/Startpage/Yahoo) with pool proxies passed via `-rp`. Scans soft-fail dorking if every provider circuits open; OSINT tier continues.
   - Optional paid upgrades via API vault: Serper, SerpApi, Brave Search (+ legacy Google CSE key/cx) — `dashboard` migration `0025`. Tried before free sources when keys exist.
   - Engine YAML `osint.dork_engine` (budget `max_queries_per_scan`, consolidate, cache TTL). UI: Start Scan “Custom search dorks” + engine OSINT dork-engine controls; GooFuzz removed from `internal_tools.sh` / fixtures.
-  - Enable SearXNG with `COMPOSE_PROFILES=...,searxng`; run `make migrate` for `0075` / `0025`. No GooFuzz binary required.
+  - **SearXNG compose profile**: `docker/searxng/settings.yml` (JSON API + `contact_url`) and `limiter.toml`; JSON healthcheck with XFF headers; `make up-searxng` / `make stop-searxng` (and `make.bat` equivalents). Tor-only / CSE / Wikidata engines removed via `use_default_settings.engines.remove`.
+  - **Runtime ensure**: `docker/scripts/ensure_dork_engine_runtime.sh` on web + temporal-python-orchestrator entrypoints defaults empty `SEARXNG_URL`, probes SearXNG, and installs/verifies Playwright Chromium for the xnldorker uv tool env (also baked in the web Dockerfile after `uv tool install xnldorker`).
+  - **Fixture data tests**: recorded Serper/SerpApi/Brave/CSE/SearXNG/xnldorker payloads under `web/tests/data/dork_engine/` covering parse → scheduler failover → enriched `Dork` persistence (+ optional `@tag('integration')` SearXNG smoke).
+  - Enable SearXNG with `COMPOSE_PROFILES=...,searxng` and `SEARXNG_URL=http://searxng:8080`; run `make migrate` for `0075` / `0025`. No GooFuzz binary required.
 
 - **Assessment Copilot (local pentest LLM)**:
   - Compose profile `copilot` with `assessment-copilot` sidecar (sibling repo `r3ngine-copilot`); inference reuses shared Hub `ollama` (`r3ngine-ollama`). Chat/proposal paths stay separate from AI Hub enrichment (`LLMConfig`).
@@ -41,6 +44,8 @@
 
 #### Fixed
 
+- **xnldorker free-cascade silent empties**: pipe the dork on stdin (xnldorker ignores `-i` when stdin is not a TTY), treat non-zero exits with no hits as provider failures, require the binary in `available()`, and ensure the tool’s Playwright Chromium exists at entrypoint / image build so orchestrator scrapes do not exit 0 with zero URLs.
+- **SearXNG botdetection noise on internal calls**: healthcheck, entrypoint probe, and `SearxngProvider` send `X-Real-IP` / `X-Forwarded-For` so Docker service-to-service JSON queries do not spam missing-header errors.
 - **Hung nuclei tag batches no longer sit for hours**: processes that heartbeat but make no progress (0% CPU / empty stdout / hang-monitor dumps) are killed and retried instead of consuming the Tier 6 stage budget until soft cancel.
 
 ### [v3.7.9] - 2026-10-09

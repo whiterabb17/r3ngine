@@ -414,7 +414,8 @@ services:
     logging: *default-logging
     environment:
       # Bind on all interfaces inside the container network namespace.
-      - SEARXNG_BASE_URL=${SEARXNG_URL:-http://searxng:8080}/
+      # No trailing slash here — .env may already include one; a double slash breaks base_url.
+      - SEARXNG_BASE_URL=${SEARXNG_URL:-http://searxng:8080}
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
       - ./searxng/limiter.toml:/etc/searxng/limiter.toml:ro
@@ -427,6 +428,9 @@ services:
           "wget",
           "-qO-",
           "--timeout=5",
+          "--header=X-Real-IP: 127.0.0.1",
+          "--header=X-Forwarded-For: 127.0.0.1",
+          "--header=Accept: application/json",
           "http://127.0.0.1:8080/search?q=r3ngine-health&format=json",
         ]
       interval: 30s

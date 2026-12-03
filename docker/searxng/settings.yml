@@ -9,6 +9,8 @@ use_default_settings:
       - ahmia
       - torch
       - google cse
+      # Often "access denied" from datacenter IPs; not needed for site: dorks.
+      - wikidata
 
 general:
   instance_name: "r3ngine-searxng"

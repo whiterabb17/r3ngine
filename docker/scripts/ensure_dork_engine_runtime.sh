@@ -32,9 +32,15 @@ ensure_searxng_url() {
     log "SEARXNG_URL=${SEARXNG_URL}"
   fi
 
-  local probe="${SEARXNG_URL%/}/search?q=r3ngine-health&format=json"
+  local base="${SEARXNG_URL%/}"
+  local probe="${base}/search?q=r3ngine-health&format=json"
   if command -v curl >/dev/null 2>&1; then
-    if curl -fsS --max-time 5 "$probe" >/dev/null 2>&1; then
+    # Match provider/healthcheck headers so botdetection does not false-fail the probe.
+    if curl -fsS --max-time 5 \
+      -H "Accept: application/json" \
+      -H "X-Real-IP: 127.0.0.1" \
+      -H "X-Forwarded-For: 127.0.0.1" \
+      "$probe" >/dev/null 2>&1; then
       log "SearXNG reachable at ${SEARXNG_URL}"
     else
       log "WARN: SearXNG not reachable at ${SEARXNG_URL} (optional; xnldorker is the scrape fallback). Enable compose profile 'searxng' if you want metasearch."

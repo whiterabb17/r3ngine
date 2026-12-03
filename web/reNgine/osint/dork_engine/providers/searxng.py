@@ -37,12 +37,19 @@ class SearxngProvider:
 
         url = urljoin(self.base_url + "/", "search")
         try:
+            # Internal Docker calls have no reverse-proxy XFF; set headers so
+            # SearXNG botdetection does not ERROR-log missing client IP.
             resp = http_get(
                 url,
                 params={
                     "q": query.query,
                     "format": "json",
                     "pageno": page,
+                },
+                headers={
+                    "Accept": "application/json",
+                    "X-Real-IP": "127.0.0.1",
+                    "X-Forwarded-For": "127.0.0.1",
                 },
                 timeout=25,
             )
