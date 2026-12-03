@@ -51,6 +51,12 @@ _TASK_TITLES = {
     'react2shell_scan':           'React2Shell Scanner',
     'php2shell_scan':             'PHP2Shell Scanner',
     'node2shell_scan':            'Node2Shell Scanner',
+    'django4shell_scan':          'Django4Shell Scanner',
+    'log4shell_scan':             'Log4Shell Scanner',
+    'spring4shell_scan':          'Spring4Shell Scanner',
+    'text4shell_scan':            'Text4Shell Scanner',
+    'java4shell_scan':            'Java4Shell Scanner',
+    'shellshock_scan':            'Shellshock Scanner',
     'waf_bypass':                 'WAF Bypass',
 
     # Tier 7 (always present)
@@ -107,6 +113,12 @@ _TASK_TIER = {
     'react2shell_scan':      6,
     'php2shell_scan':        6,
     'node2shell_scan':       6,
+    'django4shell_scan':     6,
+    'log4shell_scan':        6,
+    'spring4shell_scan':     6,
+    'text4shell_scan':       6,
+    'java4shell_scan':       6,
+    'shellshock_scan':       6,
     'waf_bypass':            6,
 
     # Runtime-only tasks: never part of the planned list, but their activity rows
@@ -388,6 +400,24 @@ def build_scan_task_plan(tasks: list, yaml_configuration: dict, is_subscan: bool
         node_cfg = vuln_cfg.get('node_scanner') or {}
         if node_cfg.get('run_node2shell', True):
             add('node2shell_scan')
+        django_cfg = vuln_cfg.get('django_scanner') or {}
+        if django_cfg.get('run_django4shell', True):
+            add('django4shell_scan')
+        log4shell_cfg = vuln_cfg.get('log4shell_scanner') or {}
+        if log4shell_cfg.get('run_log4shell', True):
+            add('log4shell_scan')
+        spring_cfg = vuln_cfg.get('spring_scanner') or {}
+        if spring_cfg.get('run_spring4shell', True):
+            add('spring4shell_scan')
+        text_cfg = vuln_cfg.get('text_scanner') or {}
+        if text_cfg.get('run_text4shell', True):
+            add('text4shell_scan')
+        java_cfg = vuln_cfg.get('java_scanner') or {}
+        if java_cfg.get('run_java4shell', True):
+            add('java4shell_scan')
+        shellshock_cfg = vuln_cfg.get('shellshock_scanner') or {}
+        if shellshock_cfg.get('run_shellshock', True):
+            add('shellshock_scan')
 
     # Tier 7 — always run finalisation regardless of which tiers ran
     add('correlate_vulnerabilities')

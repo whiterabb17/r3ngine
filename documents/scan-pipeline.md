@@ -249,9 +249,15 @@ Child workflow that orchestrates the full vulnerability scanning pipeline. Spawn
 | 8 | React2Shell | `react_scanner.run_react2shell: true` |
 | 9 | PHP2Shell | `php_scanner.run_php2shell: true` |
 | 10 | Node2Shell | `node_scanner.run_node2shell: true` |
-| 11 | Semgrep | `leaks_and_secrets.run_semgrep: true` / `run_semgrep: true` |
-| 12 | Vigolium | `run_vigolium: true` |
-| 13 | WPTaint | `run_wptaint_scan: true` — after WPScan; downloads the **installed** plugin zip from wordpress.org when known (fallback latest), then stamps WPScan version guidance onto taint findings |
+| 11 | Django4Shell | `django_scanner.run_django4shell: true` — unauth heuristics only (CVE-2026-124827) |
+| 12 | Log4Shell | `log4shell_scanner.run_log4shell: true` — focused Nuclei Log4j/OAST |
+| 13 | Spring4Shell | `spring_scanner.run_spring4shell: true` — focused Nuclei |
+| 14 | Text4Shell | `text_scanner.run_text4shell: true` — focused Nuclei Commons Text |
+| 15 | Java4Shell | `java_scanner.run_java4shell: true` — passive fingerprint / Basic-auth reachability (no crash trigger) |
+| 16 | Shellshock | `shellshock_scanner.run_shellshock: true` — focused Nuclei CGI/bash |
+| 17 | Semgrep | `leaks_and_secrets.run_semgrep: true` / `run_semgrep: true` |
+| 18 | Vigolium | `run_vigolium: true` |
+| 19 | WPTaint | `run_wptaint_scan: true` — after WPScan; downloads the **installed** plugin zip from wordpress.org when known (fallback latest), then stamps WPScan version guidance onto taint findings |
 
 Nuclei runs **per-severity** — one activity execution per severity level in `yaml_configuration.vulnerability_scan.nuclei.severity`.
 

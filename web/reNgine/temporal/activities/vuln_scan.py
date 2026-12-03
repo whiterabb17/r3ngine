@@ -409,6 +409,48 @@ def run_node2shell_activity(ctx: dict) -> bool:
     return _run_task(node2shell_scan, ctx, task_name='node2shell_scan', description='Node2Shell Vulnerability Scan')
 
 
+@activity.defn(name="RunDjango4ShellActivity")
+def run_django4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import django4shell_scan
+    activity.logger.info("[RunDjango4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(django4shell_scan, ctx, task_name='django4shell_scan', description='Django4Shell Heuristic Scan')
+
+
+@activity.defn(name="RunLog4ShellActivity")
+def run_log4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import log4shell_scan
+    activity.logger.info("[RunLog4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(log4shell_scan, ctx, task_name='log4shell_scan', description='Log4Shell Vulnerability Scan')
+
+
+@activity.defn(name="RunSpring4ShellActivity")
+def run_spring4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import spring4shell_scan
+    activity.logger.info("[RunSpring4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(spring4shell_scan, ctx, task_name='spring4shell_scan', description='Spring4Shell Vulnerability Scan')
+
+
+@activity.defn(name="RunText4ShellActivity")
+def run_text4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import text4shell_scan
+    activity.logger.info("[RunText4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(text4shell_scan, ctx, task_name='text4shell_scan', description='Text4Shell Vulnerability Scan')
+
+
+@activity.defn(name="RunJava4ShellActivity")
+def run_java4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import java4shell_scan
+    activity.logger.info("[RunJava4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(java4shell_scan, ctx, task_name='java4shell_scan', description='Java4Shell Passive Scan')
+
+
+@activity.defn(name="RunShellshockActivity")
+def run_shellshock_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import shellshock_scan
+    activity.logger.info("[RunShellshockActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(shellshock_scan, ctx, task_name='shellshock_scan', description='Shellshock Vulnerability Scan')
+
+
 @activity.defn(name="RunSemgrepActivity")
 def run_semgrep_activity(ctx: dict) -> bool:
     from reNgine.tasks import semgrep_scan

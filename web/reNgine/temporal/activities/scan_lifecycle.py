@@ -301,6 +301,8 @@ _PERMITTED_GENERIC_TASKS = frozenset({
     "nuclei_scan", "crlfuzz_scan", "dalfox_xss_scan", "loxs_scan", "s3scanner",
     "acunetix_scan", "cpanel_scan", "wpscan_scan", "react2shell_scan",
     "php2shell_scan", "node2shell_scan",
+    "django4shell_scan", "log4shell_scan", "spring4shell_scan",
+    "text4shell_scan", "java4shell_scan", "shellshock_scan",
     "semgrep_scan", "correlate_vulnerabilities", "calculate_risk_scores",
     "generate_impact_assessment", "run_apme", "attack_path_modeling",
     "post_crawl_osint",

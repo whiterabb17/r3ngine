@@ -27,7 +27,11 @@ from reNgine.tasks.llm import get_vulnerability_gpt_report, add_gpt_description_
 from reNgine.tasks.crawl import parse_curl_output
 from reNgine.tasks.notifications import send_hackerone_report
 from reNgine.tasks.acunetix import acunetix_scan
-from reNgine.tasks.vulnerability import cpanel_scan, react2shell_scan, php2shell_scan, node2shell_scan
+from reNgine.tasks.vulnerability import (
+	cpanel_scan, react2shell_scan, php2shell_scan, node2shell_scan,
+	django4shell_scan, log4shell_scan, spring4shell_scan, text4shell_scan,
+	java4shell_scan, shellshock_scan,
+)
 from reNgine.tasks.wpscan import wpscan_scan
 from reNgine.nuclei_batch_utils import build_tag_batches
 from startScan.models import *
@@ -169,6 +173,8 @@ def vulnerability_scan(self, urls=[], ctx={}, description=None):
 	from reNgine.definitions import (
 		RUN_NUCLEI, RUN_CRLFUZZ, RUN_DALFOX, RUN_LOXS, RUN_S3SCANNER, RUN_ACUNETIX, RUN_WPSCAN,
 		RUN_CPANEL2SHELL, RUN_REACT2SHELL, RUN_PHP2SHELL, RUN_NODE2SHELL,
+		RUN_DJANGO4SHELL, RUN_LOG4SHELL, RUN_SPRING4SHELL, RUN_TEXT4SHELL,
+		RUN_JAVA4SHELL, RUN_SHELLSHOCK,
 	)
 
 	if vuln_config.get(RUN_NUCLEI, True):
@@ -200,6 +206,24 @@ def vulnerability_scan(self, urls=[], ctx={}, description=None):
 	node_cfg = vuln_config.get('node_scanner', {})
 	if node_cfg.get(RUN_NODE2SHELL, True):
 		node2shell_scan(self, ctx=ctx, description='Node2Shell Vulnerability Scan')
+	django_cfg = vuln_config.get('django_scanner', {})
+	if django_cfg.get(RUN_DJANGO4SHELL, True):
+		django4shell_scan(self, ctx=ctx, description='Django4Shell Heuristic Scan')
+	log4shell_cfg = vuln_config.get('log4shell_scanner', {})
+	if log4shell_cfg.get(RUN_LOG4SHELL, True):
+		log4shell_scan(self, ctx=ctx, description='Log4Shell Vulnerability Scan')
+	spring_cfg = vuln_config.get('spring_scanner', {})
+	if spring_cfg.get(RUN_SPRING4SHELL, True):
+		spring4shell_scan(self, ctx=ctx, description='Spring4Shell Vulnerability Scan')
+	text_cfg = vuln_config.get('text_scanner', {})
+	if text_cfg.get(RUN_TEXT4SHELL, True):
+		text4shell_scan(self, ctx=ctx, description='Text4Shell Vulnerability Scan')
+	java_cfg = vuln_config.get('java_scanner', {})
+	if java_cfg.get(RUN_JAVA4SHELL, True):
+		java4shell_scan(self, ctx=ctx, description='Java4Shell Passive Scan')
+	shellshock_cfg = vuln_config.get('shellshock_scanner', {})
+	if shellshock_cfg.get(RUN_SHELLSHOCK, True):
+		shellshock_scan(self, ctx=ctx, description='Shellshock Vulnerability Scan')
 	semgrep_scan(self, ctx=ctx, mode='vulnerability', description='Semgrep Vulnerability Scan')
 	
 	if vuln_config.get('run_smugglex', True):

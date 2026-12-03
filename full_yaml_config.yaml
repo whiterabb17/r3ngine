@@ -470,11 +470,32 @@ vulnerability_scan:
     cpanel_user_wordlist: /usr/src/wordlist/cpanel_users.txt
     proxy_type: rotating          # rotating | single
 
+  react_scanner:
+    run_react2shell: true         # Assetnote react2shell (CVE-2025-55182 / CVE-2025-66478)
+
   php_scanner:
     run_php2shell: true           # Assetnote php2shell (CVE-2026-109618 / CVE-2026-109619)
 
   node_scanner:
     run_node2shell: true          # Assetnote node2shell (CVE-2026-111497)
+
+  django_scanner:
+    run_django4shell: true        # Unauth Django4Shell heuristics (CVE-2026-124827)
+
+  log4shell_scanner:
+    run_log4shell: true           # Focused Nuclei Log4Shell / Log4j OAST
+
+  spring_scanner:
+    run_spring4shell: true        # Focused Nuclei Spring4Shell
+
+  text_scanner:
+    run_text4shell: true          # Focused Nuclei Text4Shell (Commons Text)
+
+  java_scanner:
+    run_java4shell: true          # Passive Java4Shell fingerprint (no crash trigger)
+
+  shellshock_scanner:
+    run_shellshock: true          # Focused Nuclei Shellshock / CGI bash
 
   wpscan_enumeration: vp,vt,u     # WPScan enumeration options
   wpscan_detection_mode: mixed    # mixed | passive | aggressive

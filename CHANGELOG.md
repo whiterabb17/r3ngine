@@ -4,6 +4,12 @@
 
 #### Added
 
+- **Shell-family Stage-2 scanners (Django4Shell + *4shell)**:
+  - Unauthenticated **Django4Shell** heuristics for CVE-2026-124827 (version/tech/admin signals only — no RasterField write probes).
+  - Dedicated focused-Nuclei activities for **Log4Shell**, **Spring4Shell**, **Text4Shell**, and **Shellshock**; passive **Java4Shell** fingerprint + Basic-auth reachability (never sends the crash trigger).
+  - Wired like php/node2shell: Temporal activities on the python orchestrator, `NucleiPlannerWorkflow` Stage 2, `task_plan` timeline rows, engine YAML nested toggles + Vulnerability section checkboxes (on by default).
+  - Requires a Temporal **python orchestrator** restart so the new activities register.
+
 - **Custom dork engine (replaces GooFuzz)**:
   - First-party `reNgine.osint.dork_engine` with QueryCompiler, adaptive scheduler (backoff, key rotation, per-provider / per-xnldorker-engine circuit breakers), and enriched `Dork` rows (`query`, `provider`, `title`, `snippet`, `category`, `found_at` — `startScan` migration `0075`).
   - **Free cascade by default** (no paid signup): optional self-hosted SearXNG (`COMPOSE_PROFILES=...,searxng`, `SEARXNG_URL`) then xnldorker multi-engine (DuckDuckGo/Bing/Startpage/Yahoo) with pool proxies passed via `-rp`. Scans soft-fail dorking if every provider circuits open; OSINT tier continues.

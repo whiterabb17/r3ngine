@@ -405,6 +405,18 @@ export interface VulnerabilityScanConfig {
   run_php2shell: boolean;
   /** vulnerability_scan.node_scanner.run_node2shell */
   run_node2shell: boolean;
+  /** vulnerability_scan.django_scanner.run_django4shell */
+  run_django4shell: boolean;
+  /** vulnerability_scan.log4shell_scanner.run_log4shell */
+  run_log4shell: boolean;
+  /** vulnerability_scan.spring_scanner.run_spring4shell */
+  run_spring4shell: boolean;
+  /** vulnerability_scan.text_scanner.run_text4shell */
+  run_text4shell: boolean;
+  /** vulnerability_scan.java_scanner.run_java4shell */
+  run_java4shell: boolean;
+  /** vulnerability_scan.shellshock_scanner.run_shellshock */
+  run_shellshock: boolean;
   /** Dedup, OpenAPI extraction and GraphQL dispatch after the Tier 6 tools. */
   run_post_scan_processing: boolean;
   /** Nuclei `-c`; a missing key falls back to the engine-wide threads. */
@@ -646,6 +658,8 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
       run_acunetix: true, run_wpscan: true, run_wptaint_scan: true, run_smugglex: true,
       run_second_order: true, run_nuclei_dast: true, run_vigolium: true,
       run_semgrep: true, run_react2shell: true, run_php2shell: true, run_node2shell: true,
+      run_django4shell: true, run_log4shell: true, run_spring4shell: true,
+      run_text4shell: true, run_java4shell: true, run_shellshock: true,
       run_post_scan_processing: true,
       concurrency: 50, rate_limit: 150, retries: 1,
       intensity: 'normal', fetch_gpt_report: true, enable_http_crawl: true,

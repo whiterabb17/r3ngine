@@ -99,6 +99,8 @@ SCAN_PIPELINE_DEFINITION = [
             's3scanner', 'waf_bypass', 'acunetix_scan', 'wpscan_scan',
             'vigolium_scan', 'cpanel_scan', 'react2shell_scan',
             'php2shell_scan', 'node2shell_scan',
+            'django4shell_scan', 'log4shell_scan', 'spring4shell_scan',
+            'text4shell_scan', 'java4shell_scan', 'shellshock_scan',
         ]
     },
     {
