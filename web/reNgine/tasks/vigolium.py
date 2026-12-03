@@ -431,17 +431,21 @@ def vigolium_scan(self, urls=None, ctx={}, description=None):
             (getattr(subdomain, 'name', None) or '').strip()
             or ((ctx or {}).get('subdomain_name') or '').strip()
         )
+        scan_id = getattr(self.scan, 'id', None)
         resolved = resolve_target_http_url(
             name or None,
             preferred_url=((ctx or {}).get('subdomain_http_url') or '').strip() or None,
             subdomain=subdomain,
             ctx=ctx or {},
+            scan_id=scan_id,
         )
         if resolved:
             target_urls = [resolved]
         elif self.scan and self.scan.domain:
             target_urls = [
-                resolve_target_http_url(self.scan.domain.name, ctx=ctx or {})
+                resolve_target_http_url(
+                    self.scan.domain.name, ctx=ctx or {}, scan_id=scan_id,
+                )
                 or f"https://{self.scan.domain.name}"
             ]
         else:
@@ -544,21 +548,25 @@ def vigolium_harvest(self, ctx={}, description=None):
     timeout = _ensure_duration(harvest_config.get(VIGOLIUM_TIMEOUT, '60s'))
 
     # Prefer subdomain from ctx even when SubScan FK was not stamped on the activity.
+    scan_id = getattr(self.scan, 'id', None)
     if getattr(self, 'subdomain', None):
         target_hosts = [
-            resolve_target_http_url(self.subdomain.name, subdomain=self.subdomain)
+            resolve_target_http_url(
+                self.subdomain.name, subdomain=self.subdomain, scan_id=scan_id,
+            )
             or f"https://{self.subdomain.name}"
         ]
     else:
         subdomains = list(Subdomain.objects.filter(scan_history=self.scan))
         if subdomains:
             target_hosts = [
-                resolve_target_http_url(s.name, subdomain=s) or f"https://{s.name}"
+                resolve_target_http_url(s.name, subdomain=s, scan_id=scan_id)
+                or f"https://{s.name}"
                 for s in subdomains
             ]
         elif self.scan and self.scan.domain:
             target_hosts = [
-                resolve_target_http_url(self.scan.domain.name)
+                resolve_target_http_url(self.scan.domain.name, scan_id=scan_id)
                 or f"https://{self.scan.domain.name}"
             ]
         else:
@@ -621,21 +629,25 @@ def vigolium_discovery(self, ctx={}, description=None):
     scope_origin = discovery_config.get(VIGOLIUM_SCOPE_ORIGIN, vuln_vig.get(VIGOLIUM_SCOPE_ORIGIN, 'balanced'))
     skip_spidering = discovery_config.get(VIGOLIUM_SKIP_SPIDERING, vuln_vig.get(VIGOLIUM_SKIP_SPIDERING, False))
 
+    scan_id = getattr(self.scan, 'id', None)
     if getattr(self, 'subdomain', None):
         target_hosts = [
-            resolve_target_http_url(self.subdomain.name, subdomain=self.subdomain)
+            resolve_target_http_url(
+                self.subdomain.name, subdomain=self.subdomain, scan_id=scan_id,
+            )
             or f"https://{self.subdomain.name}"
         ]
     else:
         subdomains = list(Subdomain.objects.filter(scan_history=self.scan))
         if subdomains:
             target_hosts = [
-                resolve_target_http_url(s.name, subdomain=s) or f"https://{s.name}"
+                resolve_target_http_url(s.name, subdomain=s, scan_id=scan_id)
+                or f"https://{s.name}"
                 for s in subdomains
             ]
         elif self.scan and self.scan.domain:
             target_hosts = [
-                resolve_target_http_url(self.scan.domain.name)
+                resolve_target_http_url(self.scan.domain.name, scan_id=scan_id)
                 or f"https://{self.scan.domain.name}"
             ]
         else:
@@ -708,10 +720,13 @@ def vigolium_analysis(self, ctx={}, description=None):
     os.makedirs(results_dir, exist_ok=True)
 
     targets_file = f"{results_dir}/targets.txt"
+    scan_id = getattr(self.scan, 'id', None)
     with open(targets_file, 'w') as f:
         for subdomain in subdomains:
             url = (
-                resolve_target_http_url(subdomain.name, subdomain=subdomain)
+                resolve_target_http_url(
+                    subdomain.name, subdomain=subdomain, scan_id=scan_id,
+                )
                 or f"https://{subdomain.name}"
             )
             f.write(f"{url}\n")

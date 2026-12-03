@@ -134,3 +134,25 @@ class ResolveTargetHttpUrlTests(TestCase):
 			scan_id=self.scan.id,
 		)
 		self.assertEqual(result, 'http://app.scheme-test.example.com')
+
+	def test_apex_fallback_with_scan_id_uses_http_only_evidence(self):
+		"""Vigolium-style apex fallback must honor scan-scoped HTTP-only endpoints."""
+		EndPoint.objects.create(
+			http_url='http://scheme-test.example.com/',
+			http_status=200,
+			scan_history=self.scan,
+			target_domain=self.domain,
+			subdomain=None,
+			is_default=True,
+		)
+		result = resolve_target_http_url(
+			'scheme-test.example.com',
+			scan_id=self.scan.id,
+		)
+		self.assertEqual(result, 'http://scheme-test.example.com')
+
+	def test_scan_id_without_host_returns_empty(self):
+		"""Ambiguous scan-scoped lookup without a host must not invent a target."""
+		self._endpoint('http://app.scheme-test.example.com/', http_status=200)
+		result = resolve_target_http_url(scan_id=self.scan.id)
+		self.assertEqual(result, '')

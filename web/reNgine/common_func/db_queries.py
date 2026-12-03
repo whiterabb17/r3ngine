@@ -373,6 +373,10 @@ def resolve_target_http_url(
 			f'https://{host}', trailing_slash=trailing_slash
 		)
 
+	# Scan-scoped evidence without a host is ambiguous (many hosts in one scan).
+	if not subdomain_id and not host:
+		return ''
+
 	query = EndPoint.objects.filter(
 		http_status__gt=0,
 		http_status__lt=500,
