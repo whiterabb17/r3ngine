@@ -1851,8 +1851,7 @@ def smugglex_scan(self, urls=[], ctx={}, description=None):
 	"""Smugglex Scan"""
 	from reNgine.common_func import save_vulnerability, get_http_urls, sanitize_url, get_subdomain_from_url
 	from reNgine.utils.task import stream_command, run_command, save_subdomain, save_endpoint
-	from reNgine.tasks.parsers import parse_smugglex_result
-	import json
+	from reNgine.tasks.parsers import load_smugglex_findings, parse_smugglex_result
 	import os
 
 	logger.info('Smugglex scan started')
@@ -1883,23 +1882,30 @@ def smugglex_scan(self, urls=[], ctx={}, description=None):
 	
 	run_command(cmd, shell=True, scan_id=self.scan_id, activity_id=self.activity_id)
 
-	if os.path.exists(output_json):
+	if not os.path.exists(output_json):
+		logger.info('smugglex: no output file at %s', output_json)
+		return
+
+	try:
+		findings = load_smugglex_findings(output_json)
+	except Exception as e:
+		logger.error("Smugglex parse error: %s", e)
+		return
+
+	saved = 0
+	for finding in findings:
 		try:
-			with open(output_json, 'r') as f:
-				for line in f:
-					if not line.strip(): continue
-					try:
-						finding = json.loads(line)
-						vuln_data = parse_smugglex_result(finding)
-						save_vulnerability(
-							target_domain=self.domain,
-							scan_history=self.scan,
-							subscan=self.subscan,
-							**vuln_data)
-					except json.JSONDecodeError:
-						pass
+			vuln_data = parse_smugglex_result(finding)
+			save_vulnerability(
+				target_domain=self.domain,
+				scan_history=self.scan,
+				subscan=self.subscan,
+				**vuln_data)
+			saved += 1
 		except Exception as e:
-			logger.error("Smugglex parse error: %s", e)
+			logger.warning("Smugglex finding skipped: %s", e)
+
+	logger.info('smugglex: saved %d vulnerable finding(s) from %s', saved, output_json)
 
 def second_order_scan(self, urls=[], ctx={}, description=None):
 	"""Second Order Scan — runs the second-order Go tool against each target URL.

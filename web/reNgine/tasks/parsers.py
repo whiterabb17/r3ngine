@@ -1,3 +1,4 @@
+import json
 import logging
 
 from reNgine.definitions import *
@@ -269,14 +270,143 @@ def parse_loxs_result(line):
 		out['cwe_ids'] = [meta['cwe']]
 	return out
 
+def load_smugglex_findings(path):
+	"""Load vulnerable SmuggleX checks from a JSON report file.
+
+	SmuggleX 0.4 writes one JSON document::
+
+	    {"smugglex_version": "...", "results": [{"target": "...", "checks": [...]}], ...}
+
+	Older NDJSON (one finding object per line) is still accepted. Pretty-printed
+	report files must not be read line-by-line — string array elements such as
+	diagnostics would otherwise be passed to ``parse_smugglex_result`` and raise
+	``AttributeError: 'str' object has no attribute 'get'``.
+
+	Args:
+		path: Path to ``smugglex_output.json``.
+
+	Returns:
+		list[dict]: Normalized finding dicts for ``parse_smugglex_result``.
+	"""
+	try:
+		with open(path, 'r', encoding='utf-8') as fh:
+			raw = fh.read().strip()
+	except OSError:
+		return []
+	if not raw:
+		return []
+
+	try:
+		data = json.loads(raw)
+	except json.JSONDecodeError:
+		findings = []
+		for line in raw.splitlines():
+			line = line.strip()
+			if not line:
+				continue
+			try:
+				obj = json.loads(line)
+			except json.JSONDecodeError:
+				continue
+			if isinstance(obj, dict):
+				findings.extend(_smugglex_findings_from_obj(obj))
+		return findings
+
+	return _smugglex_findings_from_obj(data)
+
+
+def _smugglex_findings_from_obj(data):
+	"""Normalize a parsed SmuggleX JSON value into vulnerable finding dicts."""
+	if isinstance(data, list):
+		out = []
+		for item in data:
+			out.extend(_smugglex_findings_from_obj(item))
+		return out
+
+	if not isinstance(data, dict):
+		return []
+
+	# Full report envelope from ``smugglex --json -o``.
+	if isinstance(data.get('results'), list):
+		out = []
+		for result in data['results']:
+			if not isinstance(result, dict):
+				continue
+			target = result.get('target') or result.get('endpoint') or ''
+			method = result.get('method') or 'POST'
+			for check in result.get('checks') or []:
+				if not isinstance(check, dict) or not check.get('vulnerable'):
+					continue
+				out.append({
+					**check,
+					'target': target,
+					'endpoint': check.get('endpoint') or target,
+					'method': check.get('method') or method,
+				})
+		return out
+
+	# Single finding / NDJSON object.
+	if data.get('vulnerable') is False:
+		return []
+	if data.get('check_type') or data.get('endpoint') or data.get('target'):
+		finding = dict(data)
+		if not finding.get('endpoint'):
+			finding['endpoint'] = finding.get('target') or ''
+		return [finding]
+	return []
+
+
 def parse_smugglex_result(finding):
+	"""Convert one SmuggleX check/finding dict into save_vulnerability kwargs."""
+	if not isinstance(finding, dict):
+		raise TypeError(
+			f'SmuggleX finding must be a dict, got {type(finding).__name__}'
+		)
+
+	endpoint = finding.get('endpoint') or finding.get('target') or ''
+	check_type = finding.get('check_type') or 'unknown'
+	method = finding.get('method') or ''
+	payload = finding.get('payload') or finding.get('payloads') or ''
+	confidence = finding.get('confidence') or ''
+	signals = finding.get('detection_signals') or []
+	diagnostics = finding.get('diagnostics') or []
+
+	desc_lines = [
+		f'Check Type: {check_type}',
+		f'Method: {method}',
+		f'Endpoint: {endpoint}',
+	]
+	if confidence:
+		desc_lines.append(f'Confidence: {confidence}')
+	if signals:
+		desc_lines.append('Signals: ' + ', '.join(str(s) for s in signals))
+	if payload:
+		desc_lines.append(f'Payload: {payload}')
+	if diagnostics:
+		desc_lines.append('Diagnostics: ' + '; '.join(str(d) for d in diagnostics))
+	desc_lines.append(
+		f"Normal: {finding.get('normal_status')} / Attack: {finding.get('attack_status')}"
+	)
+
+	# Vulnerability.extracted_results is ArrayField(CharField) — strings only.
+	extracted = []
+	for item in list(signals) + list(diagnostics):
+		text = str(item).strip()
+		if text:
+			extracted.append(text[:5000])
+	if payload:
+		extracted.append(str(payload)[:5000])
+	if not extracted:
+		extracted = [f'{check_type} @ {endpoint}'[:5000]]
+
 	return {
-		'name': 'HTTP Request Smuggling',
+		'name': f'HTTP Request Smuggling ({check_type})',
 		'type': 'HTTP Request Smuggling',
 		'severity': 3,
-		'description': f"Check Type: {finding.get('check_type')}\nMethod: {finding.get('method')}\nPayloads: {finding.get('payloads')}\nEndpoint: {finding.get('endpoint')}",
+		'description': '\n'.join(desc_lines),
+		'http_url': endpoint,
 		'source': 'Smugglex',
-		'extracted_results': str(finding)
+		'extracted_results': extracted,
 	}
 
 _SECOND_ORDER_SEVERITY: dict = {
