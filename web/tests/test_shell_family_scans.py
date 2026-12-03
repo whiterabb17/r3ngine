@@ -210,3 +210,33 @@ class TestShellFamilyGating(TestCase):
             result = shellshock_scan(proxy)
             mock_stream.assert_not_called()
         self.assertIn('skipped', result)
+
+    def test_shellshock_uses_proxy_list_file(self):
+        sub = self._make_subdomain('cgi.shell-family.example.com')
+        self._add_tech(sub, 'Apache')
+        proxy = _make_proxy(self.scan)
+        proxies = [
+            'http://proxy1.example:8080',
+            'socks5://proxy2.example:1080',
+        ]
+        from reNgine.tasks.vulnerability import shellshock_scan
+        with patch(
+            'reNgine.tasks.vulnerability.get_proxy_list',
+            return_value=proxies,
+        ), patch(
+            'reNgine.utils.task.stream_command',
+            return_value=iter([]),
+        ) as mock_stream, patch(
+            'reNgine.tasks.vulnerability.get_random_proxy',
+        ) as mock_random:
+            result = shellshock_scan(proxy)
+            mock_stream.assert_called_once()
+            cmd = mock_stream.call_args.args[0]
+            proxies_path = os.path.join(
+                self.scan.results_dir, 'vulnerability', 'shellshock', 'nuclei_proxies.txt'
+            )
+            self.assertIn(f'-proxy {proxies_path}', cmd)
+            with open(proxies_path, encoding='utf-8') as pf:
+                self.assertEqual(pf.read().splitlines(), proxies)
+            mock_random.assert_not_called()
+        self.assertIn('completed', result)
