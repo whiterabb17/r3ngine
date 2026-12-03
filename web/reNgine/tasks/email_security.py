@@ -331,10 +331,101 @@ def check_ssl_cert(host: str, port: int, timeout: int = 10) -> dict:
     return result
 
 
+# Leftmost DNS labels that indicate a mail-related host (not a web vhost).
+_MAIL_LIKE_LABELS = frozenset({
+    'mail', 'smtp', 'imap', 'pop', 'pop3',
+    'autoconfig', 'autodiscover', 'mx',
+})
+_IPV4_RE = re.compile(r'^\d{1,3}(?:\.\d{1,3}){3}$')
+
+
+def looks_like_ip(host: str) -> bool:
+    """True for IPv4 literals or bracketed/unbracketed IPv6."""
+    value = (host or '').strip().lower()
+    if not value:
+        return False
+    if value.startswith('[') and value.endswith(']'):
+        value = value[1:-1]
+    if _IPV4_RE.match(value):
+        return True
+    return ':' in value  # coarse IPv6
+
+
+def is_mail_like_hostname(hostname: str, apex: str | None = None, mx_hosts: set | None = None) -> bool:
+    """True when *hostname* is a mail-oriented name (or known MX / apex MX).
+
+    Web vhosts that share an IP with SMTP ports (www/staging/portal) must not
+    generate STARTTLS / SMTP-cert findings — that is a common false-positive.
+    Bare IP literals are treated as probeable (not web-vhost name noise).
+    """
+    host = (hostname or '').strip().lower().rstrip('.')
+    if not host:
+        return False
+
+    if looks_like_ip(host):
+        return True
+
+    apex_norm = (apex or '').strip().lower().rstrip('.')
+    mx_set = {h.strip().lower().rstrip('.') for h in (mx_hosts or set()) if h}
+
+    if host in mx_set:
+        return True
+
+    # Apex is only probed when it is also an MX target for the domain.
+    if apex_norm and host == apex_norm and apex_norm in mx_set:
+        return True
+
+    label = host.split('.', 1)[0]
+    return label in _MAIL_LIKE_LABELS
+
+
+def resolve_mx_hosts(domain: str) -> dict:
+    """Resolve MX exchanges for *domain* with the same retry posture as TXT checks.
+
+    Returns:
+        {
+            "hosts": set[str],
+            "lookup_ok": bool,  # False on transient DNS failure (empty hosts)
+        }
+    """
+    import dns.resolver
+    import dns.exception
+
+    result: dict = {"hosts": set(), "lookup_ok": False}
+    last_exc: BaseException | None = None
+    for attempt in range(_DNS_RETRY_ATTEMPTS):
+        try:
+            answers = dns.resolver.resolve(domain, 'MX', lifetime=10)
+            hosts: set = set()
+            for rdata in answers:
+                exchange = str(getattr(rdata, 'exchange', '') or '').rstrip('.').lower()
+                if exchange:
+                    hosts.add(exchange)
+            result["hosts"] = hosts
+            result["lookup_ok"] = True
+            return result
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+            # Confirmed no MX — not inconclusive.
+            result["lookup_ok"] = True
+            return result
+        except Exception as exc:
+            last_exc = exc
+            if _is_transient_dns_error(exc) and attempt < _DNS_RETRY_ATTEMPTS - 1:
+                time.sleep(_DNS_RETRY_SLEEP_SECONDS * (attempt + 1))
+                continue
+            break
+    if last_exc is not None:
+        logger.warning("[resolve_mx_hosts] inconclusive for %s: %s", domain, last_exc)
+    return result
+
+
 def swaks_starttls_check(host: str, port: int, timeout: int = 15) -> dict:
     """Check whether STARTTLS is advertised in SMTP EHLO response.
 
-    Returns {"starttls_supported": bool, "ehlo_raw": str}
+    Returns:
+        starttls_supported: True when EHLO advertises STARTTLS
+        ehlo_ok: True when a usable SMTP EHLO dialogue completed
+        ehlo_raw: truncated command output
     """
     cmd = [
         'swaks',
@@ -344,11 +435,20 @@ def swaks_starttls_check(host: str, port: int, timeout: int = 15) -> dict:
         '--hide-all',
         '--timeout', str(timeout),
     ]
-    result: dict = {"starttls_supported": False, "ehlo_raw": ""}
+    result: dict = {
+        "starttls_supported": False,
+        "ehlo_ok": False,
+        "ehlo_raw": "",
+    }
     try:
-        return_code, output = run_command(cmd, timeout=timeout + 5)
-        result["ehlo_raw"] = output[:2000]
-        result["starttls_supported"] = 'STARTTLS' in output.upper()
+        _return_code, output = run_command(cmd, timeout=timeout + 5)
+        text = output or ''
+        result["ehlo_raw"] = text[:2000]
+        upper = text.upper()
+        # Require an SMTP reply (220 greeting / 250 EHLO) — connect failures
+        # must not be reported as "STARTTLS Not Supported".
+        result["ehlo_ok"] = bool(re.search(r'\b(?:220|250)\b', upper))
+        result["starttls_supported"] = 'STARTTLS' in upper
     except Exception as e:
         logger.debug("[swaks_starttls_check] %s:%s: %s", host, port, e)
     return result
