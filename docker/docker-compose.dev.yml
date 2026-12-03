@@ -194,11 +194,27 @@ services:
   searxng:
     profiles: ["searxng"]
     image: docker.io/searxng/searxng:2026.11.30-ac80ddb03
+    environment:
+      - SEARXNG_BASE_URL=${SEARXNG_URL:-http://searxng:8080}/
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - ./searxng/limiter.toml:/etc/searxng/limiter.toml:ro
     networks:
       - r3ngine_network
     restart: always
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-qO-",
+          "--timeout=5",
+          "http://127.0.0.1:8080/search?q=r3ngine-health&format=json",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
   # Optional: COMPOSE_PROFILES=copilot or `make install-copilot` / `make up-copilot`.
   # Uses shared `ollama`. Build context is the sibling r3ngine-copilot checkout.

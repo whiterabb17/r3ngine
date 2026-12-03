@@ -412,10 +412,27 @@ services:
     image: docker.io/searxng/searxng:2026.11.30-ac80ddb03
     restart: always
     logging: *default-logging
+    environment:
+      # Bind on all interfaces inside the container network namespace.
+      - SEARXNG_BASE_URL=${SEARXNG_URL:-http://searxng:8080}/
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - ./searxng/limiter.toml:/etc/searxng/limiter.toml:ro
     networks:
       - r3ngine_network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-qO-",
+          "--timeout=5",
+          "http://127.0.0.1:8080/search?q=r3ngine-health&format=json",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     deploy:
       resources:
         limits:

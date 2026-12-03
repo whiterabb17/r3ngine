@@ -22,6 +22,7 @@ if defined ENV_COMPOSE_PROFILES (
     set "_PROFILES=,%ENV_COMPOSE_PROFILES%,"
     echo;%_PROFILES% | findstr /i ",tor," >nul && set "SERVICES=%SERVICES% tor"
     echo;%_PROFILES% | findstr /i ",ollama," >nul && set "SERVICES=%SERVICES% ollama"
+    echo;%_PROFILES% | findstr /i ",searxng," >nul && set "SERVICES=%SERVICES% searxng"
     echo;%_PROFILES% | findstr /i ",copilot," >nul && (
       echo;%_PROFILES% | findstr /i ",ollama," >nul || set "SERVICES=%SERVICES% ollama"
       set "SERVICES=%SERVICES% assessment-copilot"
@@ -55,8 +56,8 @@ if "%1" == "up" set DEBUG=0 && %DOCKER_COMPOSE% %COMPOSE_ALL_FILES% up -d --buil
 if "%1" == "start" set DEBUG=0 && %DOCKER_COMPOSE% %COMPOSE_ALL_FILES% up -d %SERVICES%
 :: Build and start all services in development mode.
 if "%1" == "devup" set DEBUG=1 && %DOCKER_COMPOSE% %COMPOSE_DEV_FILES% up -d --build %SERVICES%
-:: Optional services (compose profiles). Tor/Ollama are started by name; Copilot
-:: goes through scripts/copilot-stack.mjs so enablement is persisted in .env.
+:: Optional services (compose profiles). Tor/Ollama/SearXNG are started by name;
+:: Copilot goes through scripts/install-copilot.mjs so enablement is persisted in .env.
 :: Build and start the optional Tor service.
 if "%1" == "up-tor" %DOCKER_COMPOSE% %COMPOSE_ALL_FILES% up -d --build tor
 :: Stop the optional Tor service.
@@ -69,6 +70,10 @@ if "%1" == "stop-ollama" %DOCKER_COMPOSE% %COMPOSE_ALL_FILES% stop ollama
 if "%1" == "up-copilot" node scripts\install-copilot.mjs %2 %3 %4 %5 %6 %7 %8 %9
 :: Stop Copilot containers (keeps COMPOSE_PROFILES so make up can restart them).
 if "%1" == "stop-copilot" node scripts\install-copilot.mjs --stop
+:: Start optional SearXNG (free dork-engine metasearch).
+if "%1" == "up-searxng" %DOCKER_COMPOSE% %COMPOSE_ALL_FILES% --profile searxng up -d searxng
+:: Stop the optional SearXNG service.
+if "%1" == "stop-searxng" %DOCKER_COMPOSE% %COMPOSE_ALL_FILES% stop searxng
 :: Build and start the remote worker.
 if "%1" == "up-worker" set DEBUG=0 && %DOCKER_COMPOSE% --env-file .env -f docker/docker-compose.worker.yml up -d --build
 :: Stop the remote worker.
@@ -318,8 +323,14 @@ echo   up               Build and start all services in production mode.
 echo   start            Start all services from existing images (no rebuild).
 echo   up-worker        Build and start the remote worker.
 echo   down-worker      Stop the remote worker.
+echo   up-tor           Build and start the optional Tor service (TOR Mode in Settings -^> Proxy).
+echo   stop-tor         Stop the optional Tor service.
+echo   up-ollama        Build and start the optional Ollama service (LLM Toolkit local models).
+echo   stop-ollama      Stop the optional Ollama service.
 echo   up-copilot       Alias of install-copilot (enable profile, build/start).
 echo   stop-copilot     Stop Copilot containers (keeps COMPOSE_PROFILES so make up can restart them).
+echo   up-searxng       Start optional SearXNG (free dork-engine metasearch).
+echo   stop-searxng     Stop the optional SearXNG service.
 echo   devup            Build and start all services in development mode.
 echo   build            Build all services.
 echo   build-web        Build only the web/orchestrator/executor shared image.

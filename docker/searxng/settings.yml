@@ -5,6 +5,8 @@ use_default_settings: true
 general:
   instance_name: "r3ngine-searxng"
   enable_metrics: false
+  # Required by Wikipedia / Wikidata / OSM policy (SEARXNG_CONTACT_URL).
+  contact_url: "mailto:ops@localhost"
 
 search:
   safe_search: 0
@@ -15,9 +17,21 @@ search:
     - json
 
 server:
+  # Overridden at runtime by SEARXNG_SECRET / compose when set.
   secret_key: "ultrasecretkey_change_me_in_production_r3ngine"
   limiter: false
+  public_instance: false
   image_proxy: false
 
 ui:
   static_use_hash: true
+
+# Keep the free dork cascade focused on general web engines. Disable engines
+# that fail without extra deps/API keys or that are irrelevant for site: dorks.
+engines:
+  - name: ahmia
+    disabled: true
+  - name: torch
+    disabled: true
+  - name: google cse
+    disabled: true
