@@ -1,6 +1,14 @@
 # Minimal SearXNG config for r3ngine dork engine (JSON API enabled).
 # Enable with COMPOSE_PROFILES including "searxng".
-use_default_settings: true
+#
+# use_default_settings as a mapping lets us remove engines that fail to import
+# without Tor (ahmia/torch) and skip Google CSE (needs API keys).
+use_default_settings:
+  engines:
+    remove:
+      - ahmia
+      - torch
+      - google cse
 
 general:
   instance_name: "r3ngine-searxng"
@@ -25,13 +33,3 @@ server:
 
 ui:
   static_use_hash: true
-
-# Keep the free dork cascade focused on general web engines. Disable engines
-# that fail without extra deps/API keys or that are irrelevant for site: dorks.
-engines:
-  - name: ahmia
-    disabled: true
-  - name: torch
-    disabled: true
-  - name: google cse
-    disabled: true
