@@ -694,28 +694,26 @@ def run_param_discovery_activity(ctx: dict) -> dict:
     # without ever having set the row to RUNNING.
     urls = ctx.get('urls') or []
     if not urls:
-        # Prefer a real endpoint URL (preserves correct scheme) from a prior http_crawl
-        from startScan.models import EndPoint
-        first_url = (
-            EndPoint.objects
-            .filter(scan_history_id=scan_id)
-            .values_list('http_url', flat=True)
-            .first()
+        # Host-aware scheme resolution (alive HTTP-only → http://) instead of
+        # an unordered EndPoint.objects.first() that can seed the wrong host.
+        from reNgine.common_func import resolve_target_http_url
+        from targetApp.models import Domain
+        domain = Domain.objects.filter(id=ctx.get('domain_id')).first()
+        host = (
+            (ctx.get('subdomain_name') or '').strip()
+            or (domain.name if domain else '')
         )
-        if first_url:
-            urls = [first_url]
-            logger.log_line("[CPDE]", "INFO", "Derived seed URL from endpoint records: %s" % first_url)
-        else:
-            # Fall back to constructing from domain name (HTTP-only aware).
-            from reNgine.common_func import resolve_target_http_url
-            from targetApp.models import Domain
-            domain = Domain.objects.filter(id=ctx.get('domain_id')).first()
-            if domain:
-                seed = resolve_target_http_url(
-                    domain.name, ctx=ctx, scan_id=scan_id, trailing_slash=True,
-                ) or f"https://{domain.name}/"
+        if host:
+            seed = resolve_target_http_url(
+                host,
+                preferred_url=(ctx.get('subdomain_http_url') or '').strip() or None,
+                ctx=ctx,
+                scan_id=scan_id,
+                trailing_slash=True,
+            ) or (f"https://{host}/" if host else '')
+            if seed:
                 urls = [seed]
-                logger.log_line("[CPDE]", "INFO", "Derived seed URL from domain: %s" % urls[0])
+                logger.log_line("[CPDE]", "INFO", "Derived seed URL via resolve_target_http_url: %s" % seed)
 
     if not urls:
         logger.log_line("[CPDE]", "WARN", "No seed URLs available for scan_id=%s — skipping CPDE" % scan_id)

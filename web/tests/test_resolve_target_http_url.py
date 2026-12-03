@@ -34,8 +34,7 @@ class ResolveTargetHttpUrlTests(TestCase):
 			is_default=True,
 		)
 
-	def test_prefers_preferred_url(self):
-		self._endpoint('http://app.scheme-test.example.com/', http_status=200)
+	def test_prefers_preferred_url_when_no_alive_evidence(self):
 		result = resolve_target_http_url(
 			'app.scheme-test.example.com',
 			preferred_url='https://app.scheme-test.example.com/login',
@@ -43,7 +42,17 @@ class ResolveTargetHttpUrlTests(TestCase):
 		)
 		self.assertEqual(result, 'https://app.scheme-test.example.com/login')
 
-	def test_prefers_subdomain_http_url(self):
+	def test_alive_http_wins_over_stale_https_preferred_url(self):
+		self._endpoint('http://app.scheme-test.example.com/', http_status=200)
+		result = resolve_target_http_url(
+			'app.scheme-test.example.com',
+			preferred_url='https://app.scheme-test.example.com/login',
+			subdomain=self.subdomain,
+			scan_id=self.scan.id,
+		)
+		self.assertEqual(result, 'http://app.scheme-test.example.com')
+
+	def test_prefers_subdomain_http_url_when_no_alive_evidence(self):
 		self.subdomain.http_url = 'http://app.scheme-test.example.com'
 		self.subdomain.save(update_fields=['http_url'])
 		result = resolve_target_http_url(

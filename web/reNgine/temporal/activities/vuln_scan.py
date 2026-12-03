@@ -228,18 +228,15 @@ def run_nuclei_activity(ctx: dict, severity: str = None, tag_batch: list = None)
     elif singular_urls:
         urls = singular_urls
     elif endpoint_count == 0:
-        # No endpoints from http_crawl — prefer scoped host, then singular urls, then apex.
-        # resolve_target_http_url uses stored/alive scheme evidence (HTTP-only → http://).
+        # No endpoints from http_crawl — always go through resolve_target_http_url so
+        # synthetic https:// ctx defaults lose to alive HTTP-only evidence.
         from reNgine.common_func import resolve_target_http_url
         scan = ScanHistory.objects.filter(pk=scan_id).first()
-        scoped = (
-            (ctx.get('subdomain_http_url') or '').strip()
-            or (singular_urls[0] if singular_urls else '')
-            or resolve_target_http_url(
-                (ctx.get('subdomain_name') or '').strip() or None,
-                ctx=ctx,
-                scan_id=scan_id,
-            )
+        scoped = resolve_target_http_url(
+            (ctx.get('subdomain_name') or '').strip() or None,
+            preferred_url=(ctx.get('subdomain_http_url') or '').strip() or None,
+            ctx=ctx,
+            scan_id=scan_id,
         )
         if scoped:
             urls = [scoped]

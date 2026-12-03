@@ -102,17 +102,22 @@ def _resolve_scoped_http_targets(self, urls, ctx):
 		(getattr(subdomain, 'name', None) or '').strip()
 		or (ctx.get('subdomain_name') or '').strip()
 	)
+	scan_id = getattr(self, 'scan_id', None) or ctx.get('scan_history_id')
 	resolved = resolve_target_http_url(
 		name,
 		preferred_url=(ctx.get('subdomain_http_url') or '').strip() or None,
 		subdomain=subdomain,
 		ctx=ctx,
+		scan_id=scan_id,
 	)
 	if resolved:
 		return [resolved]
 	domain = getattr(self, 'domain', None)
 	if domain and getattr(domain, 'name', None):
-		return [resolve_target_http_url(domain.name, ctx=ctx) or f'https://{domain.name}']
+		return [
+			resolve_target_http_url(domain.name, ctx=ctx, scan_id=scan_id)
+			or f'https://{domain.name}'
+		]
 	return []
 
 

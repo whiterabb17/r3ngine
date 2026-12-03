@@ -326,10 +326,13 @@ def resolve_target_http_url(
 	"""Resolve a scan target URL with HTTP-only scheme awareness.
 
 	Preference order:
-	1. Explicit preferred_url / subdomain.http_url / ctx subdomain_http_url
-	2. Alive HTTPS endpoints for the host (or subdomain/scan scope)
-	3. Alive HTTP endpoints when no valid HTTPS exists
+	1. Alive HTTPS endpoints for the host (or subdomain/scan scope)
+	2. Alive HTTP endpoints when no valid HTTPS exists
+	3. Explicit preferred_url / subdomain.http_url / ctx subdomain_http_url
 	4. Default ``https://{host}`` when scheme evidence is unavailable
+
+	Alive endpoint evidence wins over stored URLs so stale ``https://`` values
+	do not override a crawl that proved the host is HTTP-only.
 
 	Args:
 		host_name (str|None): Hostname to synthesize when needed.
@@ -349,24 +352,29 @@ def resolve_target_http_url(
 		or (ctx.get('subdomain_name') or '').strip()
 	)
 
-	for raw in (
-		preferred_url,
-		getattr(subdomain, 'http_url', None) if subdomain is not None else None,
-		ctx.get('subdomain_http_url'),
-	):
-		url = (raw or '').strip()
-		if url and '://' in url:
-			return _format_resolved_target_url(url, trailing_slash=trailing_slash)
-
 	scan_history_id = scan_id or ctx.get('scan_history_id')
 	subdomain_id = (
 		getattr(subdomain, 'id', None)
 		or ctx.get('subdomain_id')
 	)
 
+	def _stored_fallback():
+		for raw in (
+			preferred_url,
+			getattr(subdomain, 'http_url', None) if subdomain is not None else None,
+			ctx.get('subdomain_http_url'),
+		):
+			url = (raw or '').strip()
+			if url and '://' in url:
+				return _format_resolved_target_url(url, trailing_slash=trailing_slash)
+		return None
+
 	# Endpoint evidence must be scan- or subdomain-scoped. Hostname-only callers
 	# (e.g. Acunetix fallback) must not scan the whole EndPoint table.
 	if not subdomain_id and not scan_history_id:
+		stored = _stored_fallback()
+		if stored:
+			return stored
 		if not host:
 			return ''
 		return _format_resolved_target_url(
@@ -410,6 +418,10 @@ def resolve_target_http_url(
 		return _format_resolved_target_url(
 			chosen, trailing_slash=trailing_slash, base_only=False
 		)
+
+	stored = _stored_fallback()
+	if stored:
+		return stored
 
 	if not host:
 		return ''
