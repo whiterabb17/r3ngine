@@ -49,8 +49,28 @@ class TestAPILeaks(TestCase):
 
         run_porch_pirate(FakeSelf(), 'example-test.local', self.scan, '/tmp')
 
+        cmd = mock_run.call_args.args[0] if mock_run.call_args.args else mock_run.call_args[0][0]
+        self.assertIsInstance(cmd, str)
+        self.assertIn('porch-pirate', cmd)
+        self.assertNotIn('proxychains4 -q', cmd)
+        self.assertEqual(mock_run.call_args.kwargs.get('proxy'), None)
+
         leaks = SecretLeak.objects.filter(scan_history=self.scan, tool_name='porch-pirate')
         self.assertGreater(leaks.count(), 0)
+
+    @patch('reNgine.osint.api_leaks.run_command')
+    @patch('reNgine.osint.api_leaks._get_proxy', return_value='http://127.0.0.1:8080')
+    def test_porch_pirate_passes_proxy_without_bare_proxychains(self, mock_proxy, mock_run):
+        from reNgine.osint.api_leaks import run_porch_pirate
+
+        mock_run.return_value = (0, '')
+
+        run_porch_pirate(FakeSelf(), 'example-test.local', self.scan, '/tmp')
+
+        cmd = mock_run.call_args.args[0] if mock_run.call_args.args else mock_run.call_args[0][0]
+        self.assertIsInstance(cmd, str)
+        self.assertNotIn('proxychains4 -q', cmd)
+        self.assertEqual(mock_run.call_args.kwargs.get('proxy'), 'http://127.0.0.1:8080')
 
     @patch('reNgine.osint.api_leaks.run_command')
     @patch('reNgine.osint.api_leaks._get_proxy', return_value=None)

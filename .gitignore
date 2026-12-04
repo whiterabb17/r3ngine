@@ -111,6 +111,10 @@ web/evidence/log
 r3ngine-mcp/
 r3ngine-mobile/
 r3ngine-plugins/
+r3ngine-copilot/
 
 # Intermediate of `npm run generate-types` (swagger2openapi output); web/openapi.json is the source.
 web/openapi3.json
+
+# Shell-family validation labs (cloned on demand; never commit trees/results)
+scripts/shell-family-lab

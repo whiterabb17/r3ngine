@@ -460,11 +460,6 @@
       "count": 9
     }
   },
-  "src/features/scans/utils/dorkUtils.ts": {
-    "prefer-const": {
-      "count": 1
-    }
-  },
   "src/features/search/components/SearchPage.tsx": {
     "@typescript-eslint/no-unused-vars": {
       "count": 8
@@ -472,7 +467,7 @@
   },
   "src/features/settings/components/ApiVaultPage.tsx": {
     "@typescript-eslint/no-unused-vars": {
-      "count": 5
+      "count": 4
     },
     "react-hooks/set-state-in-effect": {
       "count": 1

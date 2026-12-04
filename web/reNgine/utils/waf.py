@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from dashboard.models import CensysAPIKey, ShodanAPIKey
+from reNgine.common_func import resolve_target_http_url
 from reNgine.utils.opsec import get_opsec_manager
 from startScan.models import Subdomain, WafBypassFinding
 
@@ -210,7 +211,10 @@ class WafBypassOrchestrator:
 	"""
 	def __init__(self, subdomain_obj):
 		self.subdomain = subdomain_obj
-		self.target_url = f"https://{subdomain_obj.name}"
+		self.target_url = (
+			resolve_target_http_url(subdomain_obj.name, subdomain=subdomain_obj)
+			or f"https://{subdomain_obj.name}"
+		)
 		self.opsec = get_opsec_manager()
 
 	def run_all_tests(self, use_nuclei=True, use_benchmarking=True):

@@ -36,6 +36,16 @@ fi
 
 cd /usr/src/app
 
+# Soft-fail empty/non-JSON API bodies in porch-pirate and SwaggerSpy.
+if [ -f /usr/src/scripts/patch_porch_pirate.py ]; then
+  python3 /usr/src/scripts/patch_porch_pirate.py || \
+    echo "[entrypoint] porch-pirate patch skipped/failed"
+fi
+if [ -f /usr/src/scripts/patch_swaggerspy_json.py ]; then
+  python3 /usr/src/scripts/patch_swaggerspy_json.py || \
+    echo "[entrypoint] SwaggerSpy JSON patch skipped/failed"
+fi
+
 # Collect static files (includes built frontend assets).
 # No --clear: it empties the static volume nginx is serving, so every restart
 # returned 404 for JS/CSS until collectstatic finished. Storage is plain
@@ -74,6 +84,44 @@ python3 manage.py sync_roles
 # else
 #     echo "Default fixtures already exist. Skipping..."
 # fi
+
+# Dork engine free cascade (SearXNG optional + xnldorker Playwright browsers).
+_DORK_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_dork_engine_runtime.sh \
+  /usr/src/app/ensure_dork_engine_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _DORK_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_DORK_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_DORK_ENSURE"
+  ensure_dork_engine_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_dork_engine_runtime.sh not found — skipping dork runtime check"
+fi
+
+# Loxs SCAN & REMEDIATE adapter (shared github_repos volume).
+_LOXS_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_loxs_runtime.sh \
+  /usr/src/app/ensure_loxs_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _LOXS_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_LOXS_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_LOXS_ENSURE"
+  ensure_loxs_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_loxs_runtime.sh not found — skipping loxs runtime check"
+fi
 
 # Start the server
 echo "Starting reNgine server..."

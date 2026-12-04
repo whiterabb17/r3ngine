@@ -539,13 +539,43 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # msftrecon — Microsoft 365 / Azure tenant mapping (confirmed working 2026-07-01)
 # Not on PyPI; installed via git clone + uv venv into /usr/src/github/msftrecon
 # Invoked as: /usr/src/github/msftrecon/.venv/bin/python3 msftrecon/msftrecon.py -d <domain> -j
+# Patch: get_domains referenced undefined `args` (NameError on network failure).
 RUN git clone https://github.com/Arcanum-Sec/msftrecon /usr/src/github/msftrecon \
     && cd /usr/src/github/msftrecon \
     && uv venv \
-    && uv pip install -r requirements.txt
+    && uv pip install -r requirements.txt \
+    && python3 - <<'PY'
+from pathlib import Path
+path = Path('/usr/src/github/msftrecon/msftrecon/msftrecon.py')
+code = path.read_text(encoding='utf-8')
+if 'self.json = args.json' not in code:
+    code = code.replace(
+        'self.debug = args.debug',
+        'self.debug = args.debug\n        self.json = args.json',
+        1,
+    )
+old = '''        except Exception:
+            if args.json: 
+                print(json.dumps({"error":"Unable to execute request. Wrong domain"},indent=1))
+            else:
+                print("[-] Unable to execute request. Wrong domain?")
+            exit()'''
+new = '''        except Exception:
+            if self.json:
+                self.domains = []
+                self.tenant_name = ""
+                return
+            print("[-] Unable to execute request. Wrong domain?")
+            exit()'''
+if old not in code:
+    raise SystemExit('msftrecon patch target not found')
+path.write_text(code.replace(old, new, 1), encoding='utf-8')
+print('msftrecon NameError patch applied')
+PY
 
 # porch-pirate — Postman workspace leak discovery (confirmed working 2026-07-01)
 # Binary installed as: porch-pirate
+# Soft-fail patch applied later via /usr/src/scripts/patch_porch_pirate.py
 RUN uv tool install git+https://github.com/MandConsultingGroup/porch-pirate --force
 
 # postleaksNg — Postman workspace credential leaks (confirmed working 2026-07-01)
@@ -563,11 +593,15 @@ RUN git clone https://github.com/six2dez/dorks_hunter /usr/src/github/dorks_hunt
 # xnldorker — extended Google dorking engine (confirmed working 2026-07-01)
 # Installed via uv tool install; binary available as xnldorker on PATH
 # Invoked as: xnldorker -d <domain>
-RUN uv tool install git+https://github.com/xnl-h4ck3r/xnldorker --force
+# Browsers MUST be installed via the tool's own Playwright pin (system
+# `playwright install` for Aquatone does not satisfy xnldorker's version).
+RUN uv tool install git+https://github.com/xnl-h4ck3r/xnldorker --force \
+    && /root/.local/share/uv/tools/xnldorker/bin/playwright install chromium
 
 # SwaggerSpy — Swagger/OpenAPI spec discovery (confirmed working 2026-07-01)
 # Not on PyPI; installed via git clone + uv venv into /usr/src/github/SwaggerSpy
 # Invoked as: /usr/src/github/SwaggerSpy/.venv/bin/python3 swaggerspy.py <domain>
+# Soft-fail patch applied later via /usr/src/scripts/patch_swaggerspy_json.py
 RUN git clone https://github.com/UndeadSec/SwaggerSpy /usr/src/github/SwaggerSpy \
     && cd /usr/src/github/SwaggerSpy \
     && uv venv \
@@ -603,6 +637,15 @@ RUN git clone --depth 1 https://github.com/Ekultek/WhatBreach /usr/src/github/Wh
     && rm -rf /usr/src/github/WhatBreach/.git \
     && /usr/src/github/WhatBreach/.venv/bin/python3 \
        /usr/src/github/WhatBreach/whatbreach.py --help || true
+
+# loxs — multi-mode SCAN & REMEDIATE (LFI/OR/SQLi/XSS/CRLF). Upstream is interactive;
+# r3ngine ships loxs_cli.py (copied with web/) as the non-interactive adapter.
+# Entrypoint ensure_loxs_runtime.sh re-seeds the shared github_repos volume.
+RUN git clone --depth 1 https://github.com/coffinxp/loxs /usr/src/github/loxs \
+    && cd /usr/src/github/loxs \
+    && uv venv \
+    && uv pip install -r requirements.txt \
+    && rm -rf /usr/src/github/loxs/.git
 
 # Ensure pipx is available and install baddns
 RUN --mount=type=cache,target=/root/.cache/pip \
@@ -706,7 +749,21 @@ COPY web/ /usr/src/app/
 COPY docker/web/entrypoint.sh /usr/src/app/entrypoint.sh
 COPY docker/temporal-python-orchestrator/entrypoint.sh /usr/src/app/temporal-entrypoint.sh
 COPY docker/temporal-go-executor/entrypoint.sh /usr/src/app/executor-entrypoint.sh
-RUN chmod +x /usr/src/app/entrypoint.sh /usr/src/app/temporal-entrypoint.sh /usr/src/app/executor-entrypoint.sh
+COPY docker/scripts/ensure_dork_engine_runtime.sh /usr/src/scripts/ensure_dork_engine_runtime.sh
+COPY docker/scripts/ensure_loxs_runtime.sh /usr/src/scripts/ensure_loxs_runtime.sh
+COPY docker/scripts/patch_porch_pirate.py /usr/src/scripts/patch_porch_pirate.py
+COPY docker/scripts/patch_swaggerspy_json.py /usr/src/scripts/patch_swaggerspy_json.py
+# Seed adapter into the baked clone; volume overlay is repaired at entrypoint.
+RUN if [ -f /usr/src/app/tools/loxs/loxs_cli.py ]; then \
+      cp /usr/src/app/tools/loxs/loxs_cli.py /usr/src/github/loxs/loxs_cli.py && \
+      chmod +x /usr/src/github/loxs/loxs_cli.py && \
+      ln -sf /usr/src/github/loxs/loxs_cli.py /usr/local/bin/loxs ; \
+    fi
+# Harden porch-pirate / SwaggerSpy against empty API JSON bodies (entrypoint re-applies).
+RUN python3 /usr/src/scripts/patch_porch_pirate.py \
+    && python3 /usr/src/scripts/patch_swaggerspy_json.py
+RUN chmod +x /usr/src/app/entrypoint.sh /usr/src/app/temporal-entrypoint.sh /usr/src/app/executor-entrypoint.sh \
+    /usr/src/scripts/ensure_dork_engine_runtime.sh /usr/src/scripts/ensure_loxs_runtime.sh
 
 #RUN mkdir -p /usr/src/app/frontend
 #COPY frontend/ /usr/src/app/frontend/

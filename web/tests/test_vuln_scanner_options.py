@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from reNgine.definitions import CPANEL_SCANNER_DEFAULT_WORDLIST, S3SCANNER_DEFAULT_PROVIDERS
-from reNgine.tasks.vuln import dalfox_xss_scan, s3scanner
+from reNgine.tasks.vuln import dalfox_xss_scan, s3scanner, smugglex_scan
 from reNgine.tasks.vulnerability import cpanel_scan_settings
 
 
@@ -132,3 +132,38 @@ class CpanelSettingsTests(unittest.TestCase):
         self.assertTrue(cpanel_scan_settings({'proxy_type': 'static'})[1])
         self.assertFalse(cpanel_scan_settings({'proxy_type': 'rotating'})[1])
         self.assertFalse(cpanel_scan_settings({})[1])
+
+
+class SmugglexProxyTests(unittest.TestCase):
+    """SmuggleX only accepts HTTP CONNECT proxies; SOCKS must never be passed."""
+
+    def setUp(self) -> None:
+        self.results_dir = tempfile.mkdtemp()
+        with open(os.path.join(self.results_dir, 'input_endpoints_smugglex.txt'), 'w') as f:
+            f.write('https://app.example.test/\n')
+        # Avoid parsing leftover output from a prior failed mock path.
+        out = os.path.join(self.results_dir, 'smugglex_output.json')
+        if os.path.exists(out):
+            os.remove(out)
+
+    def test_requests_http_only_proxy_and_passes_it(self) -> None:
+        # smugglex_scan imports run_command inside the function body.
+        with patch('reNgine.utils.task.run_command') as mock_run, \
+                patch('reNgine.tasks.vuln.get_random_proxy', return_value='http://proxy.example:8080') as mock_proxy:
+            mock_run.return_value = (0, '')
+            smugglex_scan(_task({}, self.results_dir), urls=['https://app.example.test/'])
+
+        mock_proxy.assert_called_once_with(http_only=True)
+        cmd = mock_run.call_args.args[0]
+        self.assertIn('--proxy http://proxy.example:8080', cmd)
+        self.assertNotIn('socks5://', cmd)
+
+    def test_omits_proxy_flag_when_no_http_proxy_available(self) -> None:
+        with patch('reNgine.utils.task.run_command') as mock_run, \
+                patch('reNgine.tasks.vuln.get_random_proxy', return_value='') as mock_proxy:
+            mock_run.return_value = (0, '')
+            smugglex_scan(_task({}, self.results_dir), urls=['https://app.example.test/'])
+
+        mock_proxy.assert_called_once_with(http_only=True)
+        cmd = mock_run.call_args.args[0]
+        self.assertNotIn('--proxy', cmd)

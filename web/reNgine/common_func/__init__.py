@@ -69,6 +69,7 @@ from reNgine.common_func.db_queries import (  # noqa: E402,F401
 	get_removed_subdomain,
 	get_interesting_subdomains,
 	get_http_urls,
+	resolve_target_http_url,
 	collect_all_scan_urls,
 	get_interesting_endpoints,
 	record_exists,

@@ -10,17 +10,17 @@ COMPOSE_PREFIX_CMD := DOCKER_BUILDKIT=1 COMPOSE_DOCKER_CLI_BUILD=1 COMPOSE_BAKE=
 
 COMPOSE_ALL_FILES := --env-file .env -f docker/docker-compose.yml
 COMPOSE_DEV_FILES := --env-file .env -f docker/docker-compose.dev.yml
-# Optional services sit behind compose profiles. COMPOSE_PROFILES=tor,ollama,copilot
+# Optional services sit behind compose profiles. COMPOSE_PROFILES=tor,ollama,copilot,searxng
 # (in .env, or in the environment) adds them to every target that names
-# services; `make up-tor` / `make up-ollama` / `make up-copilot` start one
-# without touching .env. Profile "copilot" expands to assessment-copilot and
-# also ensures shared `ollama` is listed (Copilot reuses the Hub Ollama image).
+# services; `make up-tor` / `make up-ollama` / `make up-copilot` / `make up-searxng`
+# start one without touching .env. Profile "copilot" expands to assessment-copilot
+# and also ensures shared `ollama` is listed (Copilot reuses the Hub Ollama image).
 # Prefer an exported COMPOSE_PROFILES; otherwise read it from .env so `make up`
-# brings Copilot back after `make up-copilot` enabled the profile.
+# brings Copilot/SearXNG back after a one-shot enable.
 ifeq ($(origin COMPOSE_PROFILES),undefined)
 COMPOSE_PROFILES := $(shell sed -n 's/^COMPOSE_PROFILES=//p' .env 2>/dev/null | tr -d '\r' | tr -d '"' | tr -d "'")
 endif
-PROFILE_SERVICES  := $(foreach s,tor ollama,$(if $(findstring $(s),$(COMPOSE_PROFILES)),$(s))) \
+PROFILE_SERVICES  := $(foreach s,tor ollama searxng,$(if $(findstring $(s),$(COMPOSE_PROFILES)),$(s))) \
 	$(if $(findstring copilot,$(COMPOSE_PROFILES)),$(if $(findstring ollama,$(COMPOSE_PROFILES)),,ollama) assessment-copilot)
 SERVICES          := db web proxy redis neo4j temporal temporal-python-orchestrator temporal-go-executor $(PROFILE_SERVICES)
 PG_VOLUME         := $(COMPOSE_PROJECT_NAME)_postgres_data
@@ -31,7 +31,7 @@ $(info Using: $(shell echo "$(DOCKER_COMPOSE)"))
 
 # --------------------------
 
-.PHONY: setup certs up start devup build username pull down stop restart rm logs fullupgrade erase install-mcp update-mcp install-copilot update-copilot backup restore up-tor stop-tor up-ollama stop-ollama up-copilot stop-copilot
+.PHONY: setup certs up start devup build username pull down stop restart rm logs fullupgrade erase install-mcp update-mcp install-copilot update-copilot backup restore up-tor stop-tor up-ollama stop-ollama up-copilot stop-copilot up-searxng stop-searxng
 
 certs:		    ## Generate certificates.
 	@${COMPOSE_PREFIX_CMD} ${DOCKER_COMPOSE} --env-file .env -f docker/docker-compose.setup.yml run --rm certs
@@ -80,6 +80,12 @@ up-copilot:		## Enable Copilot in .env and build/start (requires sibling checkou
 
 stop-copilot:		## Stop Copilot containers (keeps COMPOSE_PROFILES so make up can restart them).
 	node scripts/install-copilot.mjs --stop
+
+up-searxng:			## Start optional SearXNG (free dork-engine metasearch).
+	${COMPOSE_PREFIX_CMD} ${DOCKER_COMPOSE} ${COMPOSE_ALL_FILES} --profile searxng up -d searxng
+
+stop-searxng:		## Stop the optional SearXNG service.
+	${COMPOSE_PREFIX_CMD} ${DOCKER_COMPOSE} ${COMPOSE_ALL_FILES} stop searxng
 
 devup:				## Build and start all services in development mode.
 	DEBUG=1 ${COMPOSE_PREFIX_CMD} ${DOCKER_COMPOSE} ${COMPOSE_DEV_FILES} up -d --build ${SERVICES}

@@ -77,6 +77,11 @@ async def _mock_dalfox(ctx: Dict[str, Any]) -> Dict:
     return {}
 
 
+@activity.defn(name="RunLoxsActivity")
+async def _mock_loxs(ctx: Dict[str, Any]) -> Dict:
+    return {}
+
+
 @activity.defn(name="RunS3ScannerActivity")
 async def _mock_s3scanner(ctx: Dict[str, Any]) -> Dict:
     return {}
@@ -112,6 +117,36 @@ async def _mock_node2shell(ctx: Dict[str, Any]) -> Dict:
     return {}
 
 
+@activity.defn(name="RunDjango4ShellActivity")
+async def _mock_django4shell(ctx: Dict[str, Any]) -> Dict:
+    return {}
+
+
+@activity.defn(name="RunLog4ShellActivity")
+async def _mock_log4shell(ctx: Dict[str, Any]) -> Dict:
+    return {}
+
+
+@activity.defn(name="RunSpring4ShellActivity")
+async def _mock_spring4shell(ctx: Dict[str, Any]) -> Dict:
+    return {}
+
+
+@activity.defn(name="RunText4ShellActivity")
+async def _mock_text4shell(ctx: Dict[str, Any]) -> Dict:
+    return {}
+
+
+@activity.defn(name="RunJava4ShellActivity")
+async def _mock_java4shell(ctx: Dict[str, Any]) -> Dict:
+    return {}
+
+
+@activity.defn(name="RunShellshockActivity")
+async def _mock_shellshock(ctx: Dict[str, Any]) -> Dict:
+    return {}
+
+
 @activity.defn(name="RunSemgrepActivity")
 async def _mock_semgrep(ctx: Dict[str, Any]) -> Dict:
     return {}
@@ -141,6 +176,7 @@ _NOOP_SUPPORT_ACTIVITIES = [
     _mock_gather_tags,
     _mock_crlfuzz,
     _mock_dalfox,
+    _mock_loxs,
     _mock_s3scanner,
     _mock_acunetix,
     _mock_cpanel,
@@ -148,6 +184,12 @@ _NOOP_SUPPORT_ACTIVITIES = [
     _mock_react2shell,
     _mock_php2shell,
     _mock_node2shell,
+    _mock_django4shell,
+    _mock_log4shell,
+    _mock_spring4shell,
+    _mock_text4shell,
+    _mock_java4shell,
+    _mock_shellshock,
     _mock_semgrep,
     _mock_vigolium,
     _mock_wptaint_scan,
@@ -181,6 +223,12 @@ def _ctx(severities=None, run_nuclei: bool = True) -> Dict[str, Any]:
                 "react_scanner": {"run_react2shell": False},
                 "php_scanner": {"run_php2shell": False},
                 "node_scanner": {"run_node2shell": False},
+                "django_scanner": {"run_django4shell": False},
+                "log4shell_scanner": {"run_log4shell": False},
+                "spring_scanner": {"run_spring4shell": False},
+                "text_scanner": {"run_text4shell": False},
+                "java_scanner": {"run_java4shell": False},
+                "shellshock_scanner": {"run_shellshock": False},
                 "run_vigolium": False,
             },
             "leaks_and_secrets": {"run_semgrep": False},

@@ -983,3 +983,37 @@
     is_github_cloned: true
     github_clone_path: /usr/src/github/node2shell-scanner
     subdomain_gathering_command: null
+- model: scanEngine.installedexternaltool
+  pk: 58
+  fields:
+    logo_url: null
+    name: react2shell-scanner
+    description: Assetnote high-fidelity scanner for React Server Components / Next.js RCE (CVE-2025-55182 and CVE-2025-66478). Supports --safe-check detection mode.
+    github_url: https://github.com/assetnote/react2shell-scanner
+    license_url: https://github.com/assetnote/react2shell-scanner/blob/master/LICENSE
+    version_lookup_command: python3 /usr/src/github/react2shell-scanner/scanner.py --help
+    update_command: cd /usr/src/github/react2shell-scanner && git pull
+    install_command: git clone https://github.com/assetnote/react2shell-scanner /usr/src/github/react2shell-scanner
+    version_match_regex: '(?i:v)?\d+\.\d+(?:\.\d+)*'
+    is_default: true
+    is_subdomain_gathering: false
+    is_github_cloned: true
+    github_clone_path: /usr/src/github/react2shell-scanner
+    subdomain_gathering_command: null
+- model: scanEngine.installedexternaltool
+  pk: 57
+  fields:
+    logo_url: null
+    name: loxs
+    description: Multi-mode SCAN & REMEDIATE scanner (LFI, Open Redirect, SQLi, XSS, CRLF). Findings store status and hardening guidance only — no exploit payloads in the database.
+    github_url: https://github.com/coffinxp/loxs
+    license_url: https://github.com/coffinxp/loxs/blob/main/LICENSE
+    version_lookup_command: loxs --version
+    update_command: cd /usr/src/github/loxs && git pull
+    install_command: git clone --depth 1 https://github.com/coffinxp/loxs /usr/src/github/loxs
+    version_match_regex: '(?i:v)?\d+\.\d+(?:\.\d+)*'
+    is_default: true
+    is_subdomain_gathering: false
+    is_github_cloned: true
+    github_clone_path: /usr/src/github/loxs
+    subdomain_gathering_command: null

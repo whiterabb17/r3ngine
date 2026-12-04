@@ -42,6 +42,7 @@ TOOL_COLORS = {
     'ffuf': COLOR_YELLOW,
     'nmap': COLOR_GREEN,
     'dalfox': COLOR_MAGENTA,
+    'loxs': COLOR_ORANGE,
     's3scanner': COLOR_BLUE,
     'crlfuzz': COLOR_RED,
     'aquatone': COLOR_CYAN,
@@ -93,6 +94,7 @@ RUN_NUCLEI = 'run_nuclei'
 RUN_ACUNETIX = 'run_acunetix'
 RUN_CRLFUZZ = 'run_crlfuzz'
 RUN_DALFOX = 'run_dalfox'
+RUN_LOXS = 'run_loxs'
 RUN_S3SCANNER = 'run_s3scanner'
 DIR_FILE_FUZZ = 'dir_file_fuzz'
 FOLLOW_REDIRECT = 'follow_redirect'
@@ -186,6 +188,7 @@ WORDLIST = 'wordlist_name'
 REMOVE_DUPLICATE_ENDPOINTS = 'remove_duplicate_endpoints'
 DUPLICATE_REMOVAL_FIELDS = 'duplicate_fields'
 DALFOX = 'dalfox'
+LOXS = 'loxs'
 S3SCANNER = 's3scanner'
 NUCLEI = 'nuclei'
 NMAP = 'nmap'
@@ -218,6 +221,12 @@ CPANEL_SCANNER_DEFAULT_WORDLIST = '/usr/src/wordlist/cpanel_users.txt'
 RUN_REACT2SHELL = 'run_react2shell'
 RUN_PHP2SHELL = 'run_php2shell'
 RUN_NODE2SHELL = 'run_node2shell'
+RUN_DJANGO4SHELL = 'run_django4shell'
+RUN_LOG4SHELL = 'run_log4shell'
+RUN_SPRING4SHELL = 'run_spring4shell'
+RUN_TEXT4SHELL = 'run_text4shell'
+RUN_JAVA4SHELL = 'run_java4shell'
+RUN_SHELLSHOCK = 'run_shellshock'
 USE_WORDFENCE_CANDIDATE = 'use_wordfence_candidate'
 
 BADDNS = 'baddns'
@@ -428,6 +437,8 @@ NAABU_DEFAULT_PORTS = ['top-100']
 
 # nuclei
 NUCLEI_DEFAULT_TEMPLATES_PATH = '/root/nuclei-templates'
+# Non-DAST shell-family templates (Text4Shell / Spring4Shell / Log4Shell sinks)
+NUCLEI_SHELL_FAMILY_TEMPLATES_PATH = '/usr/src/app/reNgine/nuclei_templates/shell_family'
 NUCLEI_SEVERITY_MAP = {
     'info': 0,
     'low': 1,
@@ -457,6 +468,82 @@ DALFOX_SEVERITY_MAP = {
     'Medium': 2,
     'High': 3,
     'unknown': -1,
+}
+
+# loxs (SCAN & REMEDIATE — parser strips payloads before DB write)
+LOXS_SEVERITY_MAP = {
+    'info': 0,
+    'low': 1,
+    'medium': 2,
+    'high': 3,
+    'critical': 4,
+    'unknown': -1,
+}
+LOXS_DEFAULT_BIN = '/usr/local/bin/loxs'
+LOXS_ROOT = '/usr/src/github/loxs'
+LOXS_CLI = '/usr/src/github/loxs/loxs_cli.py'
+LOXS_MODE_META = {
+    'lfi': {
+        'name': 'Local File Inclusion',
+        'type': 'LFI',
+        'cwe': 'CWE-98',
+        'gf': 'lfi',
+    },
+    'or': {
+        'name': 'Open Redirect',
+        'type': 'Open Redirect',
+        'cwe': 'CWE-601',
+        'gf': 'open-redirect',
+    },
+    'sqli': {
+        'name': 'SQL Injection',
+        'type': 'SQLi',
+        'cwe': 'CWE-89',
+        'gf': None,
+    },
+    'xss': {
+        'name': 'XSS (Cross Site Scripting)',
+        'type': 'XSS',
+        'cwe': 'CWE-79',
+        'gf': 'xss',
+    },
+    'crlf': {
+        'name': 'CRLF Injection',
+        'type': 'CRLF',
+        'cwe': 'CWE-93',
+        'gf': None,
+    },
+}
+LOXS_HARDENING = {
+    'lfi': [
+        'Use path allowlists for file access',
+        'Disable remote/local file includes where unused',
+        'Run the app with a chroot or confined filesystem view',
+        'Reject path traversal sequences in user input',
+    ],
+    'or': [
+        'Allowlist redirect targets',
+        'Prefer relative redirects over absolute user-controlled URLs',
+        'Validate redirect destinations server-side before issuing Location',
+    ],
+    'sqli': [
+        'Use parameterized queries / prepared statements',
+        'Bind parameters via the ORM; never concatenate SQL',
+        'Restrict database account privileges (least privilege)',
+        'Disable stacked queries where unused',
+        'Monitor anomalous query latency',
+    ],
+    'xss': [
+        'Apply context-aware output encoding',
+        'Enforce a strict Content-Security-Policy',
+        'Sanitize untrusted HTML sinks',
+        'Avoid reflecting untrusted input into script contexts',
+    ],
+    'crlf': [
+        'Strip CR/LF from values written into HTTP headers',
+        'Validate Location and Set-Cookie construction',
+        'Reject control characters in user-controlled header inputs',
+    ],
 }
 
 # osint
@@ -1066,8 +1153,8 @@ DO NOT wrap the response in markdown code blocks like ```json ... ```. Return ON
 """
 
 
-# OSINT GooFuzz Path
-GOFUZZ_EXEC_PATH = '/usr/src/github/goofuzz/GooFuzz'
+# OSINT dork engine (GooFuzz removed in v3.8.0 — use reNgine.osint.dork_engine)
+DORK_ENGINE = 'dork_engine'
 
 # Auth Brute-Force Paths
 BRUTUS_EXEC_PATH = '/usr/local/bin/brutus'

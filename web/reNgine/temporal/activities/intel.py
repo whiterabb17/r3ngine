@@ -264,6 +264,7 @@ def _run_email_security_sync(ctx: dict) -> dict:
         dmarc_is_enforcing,
         swaks_relay_test, swaks_starttls_check,
         check_ssl_cert, SMTP_PORTS,
+        is_mail_like_hostname, resolve_mx_hosts,
     )
     from reNgine.tasks.email_verification import (
         verify_domain_mailboxes,
@@ -381,7 +382,9 @@ def _run_email_security_sync(ctx: dict) -> dict:
             for spoof in assess_spoofability(spf, dmarc):
                 _vuln(spoof['name'], spoof['severity'], spoof['description'])
 
-            # SMTP tool checks — only run if SMTP ports were found during port scan
+            # SMTP tool checks — only run if SMTP ports were found during port scan.
+            # Restrict probes to mail-like hostnames / MX targets so web vhosts that
+            # share an IP (www/staging/portal) do not create STARTTLS/cert noise.
             try:
                 smtp_hosts = list(
                     Subdomain.objects.filter(scan_history_id=scan_id).filter(
@@ -398,10 +401,30 @@ def _run_email_security_sync(ctx: dict) -> dict:
                     mailbox_proxy.update_scan_activity(FAILED_TASK, error_message=mailbox_error)
                 raise
 
+            mx_result = resolve_mx_hosts(domain_name)
+            mx_hosts = mx_result.get('hosts') or set()
+            if not mx_result.get('lookup_ok', True):
+                logger.warning(
+                    '[EMAIL_SECURITY] MX lookup inconclusive for %s — '
+                    'mail-label + IP fallback only',
+                    domain_name,
+                )
             checked_pairs: set = set()
             for (subdomain_name, ip_address, port) in smtp_hosts:
-                host = subdomain_name or ip_address
-                if not host:
+                # Prefer mail-like / MX hostnames. Web vhosts (www/staging) that
+                # share SMTP ports fall back to the IP so coverage is kept
+                # without attributing STARTTLS/cert findings to the web name.
+                if subdomain_name and is_mail_like_hostname(
+                    subdomain_name, apex=domain_name, mx_hosts=mx_hosts,
+                ):
+                    host = subdomain_name
+                elif ip_address:
+                    host = ip_address
+                else:
+                    logger.debug(
+                        '[EMAIL_SECURITY] skipping non-mail host %s:%s',
+                        subdomain_name, port,
+                    )
                     continue
                 pair = (host, port)
                 if pair in checked_pairs:
@@ -417,10 +440,11 @@ def _run_email_security_sync(ctx: dict) -> dict:
                     _vuln('SMTP Open Relay', 4,
                           'SMTP server at %s:%s accepted a relay attempt.' % (host, port), host_url)
 
-                # Ports 25/587 use opportunistic TLS (STARTTLS) — flag if missing
+                # Ports 25/587 use opportunistic TLS (STARTTLS) — flag only when
+                # EHLO succeeded but STARTTLS was not advertised (not connect fail).
                 if port in (25, 587):
                     tls = swaks_starttls_check(host, port)
-                    if not tls['starttls_supported']:
+                    if tls.get('ehlo_ok') and not tls.get('starttls_supported'):
                         _vuln('STARTTLS Not Supported', 3,
                               'SMTP at %s:%s did not advertise STARTTLS.' % (host, port), host_url)
 

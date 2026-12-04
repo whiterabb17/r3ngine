@@ -228,15 +228,15 @@ def run_nuclei_activity(ctx: dict, severity: str = None, tag_batch: list = None)
     elif singular_urls:
         urls = singular_urls
     elif endpoint_count == 0:
-        # No endpoints from http_crawl — prefer scoped host, then singular urls, then apex.
+        # No endpoints from http_crawl — always go through resolve_target_http_url so
+        # synthetic https:// ctx defaults lose to alive HTTP-only evidence.
+        from reNgine.common_func import resolve_target_http_url
         scan = ScanHistory.objects.filter(pk=scan_id).first()
-        scoped = (
-            (ctx.get('subdomain_http_url') or '').strip()
-            or (singular_urls[0] if singular_urls else '')
-            or (
-                f"https://{ctx.get('subdomain_name')}"
-                if ctx.get('subdomain_name') else ''
-            )
+        scoped = resolve_target_http_url(
+            (ctx.get('subdomain_name') or '').strip() or None,
+            preferred_url=(ctx.get('subdomain_http_url') or '').strip() or None,
+            ctx=ctx,
+            scan_id=scan_id,
         )
         if scoped:
             urls = [scoped]
@@ -246,7 +246,9 @@ def run_nuclei_activity(ctx: dict, severity: str = None, tag_batch: list = None)
                 scan_id, subdomain_id, scoped,
             )
         elif scan and scan.domain and not subdomain_id:
-            root_url = f"https://{scan.domain.name}"
+            root_url = resolve_target_http_url(
+                scan.domain.name, ctx=ctx, scan_id=scan_id,
+            ) or f"https://{scan.domain.name}"
             activity.logger.warning(
                 "[RunNucleiActivity] No endpoints found in DB for scan_id=%s. "
                 "Falling back to root URL: %s",
@@ -313,6 +315,13 @@ def run_dalfox_activity(ctx: dict) -> bool:
     from reNgine.tasks import dalfox_xss_scan
     activity.logger.info("[RunDalfoxActivity] scan_id=%s", ctx.get('scan_history_id'))
     return _run_task(dalfox_xss_scan, ctx, task_name='dalfox_xss_scan', description='Dalfox XSS Scan', urls=ctx.get('urls', []))
+
+
+@activity.defn(name="RunLoxsActivity")
+def run_loxs_activity(ctx: dict) -> bool:
+    from reNgine.tasks import loxs_scan
+    activity.logger.info("[RunLoxsActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(loxs_scan, ctx, task_name='loxs_scan', description='Loxs Scan', urls=ctx.get('urls', []))
 
 
 @activity.defn(name="RunS3ScannerActivity")
@@ -400,6 +409,48 @@ def run_node2shell_activity(ctx: dict) -> bool:
     from reNgine.tasks.vulnerability import node2shell_scan
     activity.logger.info("[RunNode2ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
     return _run_task(node2shell_scan, ctx, task_name='node2shell_scan', description='Node2Shell Vulnerability Scan')
+
+
+@activity.defn(name="RunDjango4ShellActivity")
+def run_django4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import django4shell_scan
+    activity.logger.info("[RunDjango4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(django4shell_scan, ctx, task_name='django4shell_scan', description='Django4Shell Heuristic Scan')
+
+
+@activity.defn(name="RunLog4ShellActivity")
+def run_log4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import log4shell_scan
+    activity.logger.info("[RunLog4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(log4shell_scan, ctx, task_name='log4shell_scan', description='Log4Shell Vulnerability Scan')
+
+
+@activity.defn(name="RunSpring4ShellActivity")
+def run_spring4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import spring4shell_scan
+    activity.logger.info("[RunSpring4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(spring4shell_scan, ctx, task_name='spring4shell_scan', description='Spring4Shell Vulnerability Scan')
+
+
+@activity.defn(name="RunText4ShellActivity")
+def run_text4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import text4shell_scan
+    activity.logger.info("[RunText4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(text4shell_scan, ctx, task_name='text4shell_scan', description='Text4Shell Vulnerability Scan')
+
+
+@activity.defn(name="RunJava4ShellActivity")
+def run_java4shell_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import java4shell_scan
+    activity.logger.info("[RunJava4ShellActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(java4shell_scan, ctx, task_name='java4shell_scan', description='Java4Shell Passive Scan')
+
+
+@activity.defn(name="RunShellshockActivity")
+def run_shellshock_activity(ctx: dict) -> bool:
+    from reNgine.tasks.vulnerability import shellshock_scan
+    activity.logger.info("[RunShellshockActivity] scan_id=%s", ctx.get('scan_history_id'))
+    return _run_task(shellshock_scan, ctx, task_name='shellshock_scan', description='Shellshock Vulnerability Scan')
 
 
 @activity.defn(name="RunSemgrepActivity")

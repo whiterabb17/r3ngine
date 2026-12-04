@@ -262,39 +262,53 @@ def send_scan_notification_activity(ctx: dict) -> bool:
         proxy.update_scan_activity(FAILED_TASK, error_message="ScanHistory not found.")
         return False
 
-    # Determine overall scan status from ScanActivity records.
-    # A task that failed on an early Temporal retry attempt but succeeded on a later
-    # attempt will have both a FAILED_TASK and a SUCCESS_TASK record with the same
-    # name. We only treat a task as truly failed if it NEVER produced a SUCCESS record.
-    # Only count activities that actually started (time_started set).
-    # Pre-populated INITIATED rows that were never claimed have time_started=None
-    # and must not be treated as failures even if their status was set to FAILED.
-    failed_names = set(
-        ScanActivity.objects.filter(scan_of=scan, status=FAILED_TASK, time_started__isnull=False)
-        .exclude(name='scan_notification')
-        .values_list('name', flat=True)
-    )
-    success_names = set(
-        ScanActivity.objects.filter(scan_of=scan, status=SUCCESS_TASK)
-        .exclude(name='scan_notification')
-        .values_list('name', flat=True)
-    )
-    true_failures = failed_names - success_names  # failed and never recovered
-
-    if true_failures:
+    # RoutedScanWorkflow (and similar wrappers) can force a terminal status when
+    # the typed child never ran or failed at the workflow layer — those cases
+    # may have zero ScanActivity rows, so activity-based inference would wrongly
+    # mark SUCCESS.
+    force_status = ctx.get('force_scan_status')
+    if force_status in (SUCCESS_TASK, FAILED_TASK):
+        status = force_status
+        status_h = 'SUCCESS' if status == SUCCESS_TASK else 'FAILED'
+        te_status = 'COMPLETED' if status == SUCCESS_TASK else 'FAILED'
         activity.logger.warning(
-            "[SCAN_COMPLETE] True task failures detected (failed and never recovered): %s | scan_id=%s",
-            sorted(true_failures), scan_id,
+            "[SCAN_COMPLETE] Forced scan status=%s | scan_id=%s",
+            status_h, scan_id,
         )
     else:
-        activity.logger.warning(
-            "[SCAN_COMPLETE] All tasks completed successfully (%d succeeded) | scan_id=%s",
-            len(success_names), scan_id,
+        # Determine overall scan status from ScanActivity records.
+        # A task that failed on an early Temporal retry attempt but succeeded on a later
+        # attempt will have both a FAILED_TASK and a SUCCESS_TASK record with the same
+        # name. We only treat a task as truly failed if it NEVER produced a SUCCESS record.
+        # Only count activities that actually started (time_started set).
+        # Pre-populated INITIATED rows that were never claimed have time_started=None
+        # and must not be treated as failures even if their status was set to FAILED.
+        failed_names = set(
+            ScanActivity.objects.filter(scan_of=scan, status=FAILED_TASK, time_started__isnull=False)
+            .exclude(name='scan_notification')
+            .values_list('name', flat=True)
         )
+        success_names = set(
+            ScanActivity.objects.filter(scan_of=scan, status=SUCCESS_TASK)
+            .exclude(name='scan_notification')
+            .values_list('name', flat=True)
+        )
+        true_failures = failed_names - success_names  # failed and never recovered
 
-    status = SUCCESS_TASK if not true_failures else FAILED_TASK
-    status_h = 'SUCCESS' if not true_failures else 'FAILED'
-    te_status = 'COMPLETED' if not true_failures else 'FAILED'
+        if true_failures:
+            activity.logger.warning(
+                "[SCAN_COMPLETE] True task failures detected (failed and never recovered): %s | scan_id=%s",
+                sorted(true_failures), scan_id,
+            )
+        else:
+            activity.logger.warning(
+                "[SCAN_COMPLETE] All tasks completed successfully (%d succeeded) | scan_id=%s",
+                len(success_names), scan_id,
+            )
+
+        status = SUCCESS_TASK if not true_failures else FAILED_TASK
+        status_h = 'SUCCESS' if not true_failures else 'FAILED'
+        te_status = 'COMPLETED' if not true_failures else 'FAILED'
 
     scan.scan_status = status
     scan.stop_scan_date = timezone.now()

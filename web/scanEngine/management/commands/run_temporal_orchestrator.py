@@ -92,6 +92,7 @@ from reNgine.temporal_workflows import (
     URLParamsFuzzWorkflow,
     URLVulnWorkflow,
     URLAuthExtractWorkflow,
+    RoutedScanWorkflow,
 )
 
 from reNgine.temporal.workflows.assessment_workflow import (
@@ -199,6 +200,7 @@ from reNgine.temporal_activities import (
     gather_nuclei_tags_activity,
     run_crlfuzz_activity,
     run_dalfox_activity,
+    run_loxs_activity,
     run_s3scanner_activity,
     run_acunetix_activity,
     submit_live_subdomains_to_acunetix_activity,
@@ -206,6 +208,12 @@ from reNgine.temporal_activities import (
     run_react2shell_activity,
     run_php2shell_activity,
     run_node2shell_activity,
+    run_django4shell_activity,
+    run_log4shell_activity,
+    run_spring4shell_activity,
+    run_text4shell_activity,
+    run_java4shell_activity,
+    run_shellshock_activity,
     run_wpscan_activity,
     run_semgrep_activity,
     run_vigolium_harvest_activity,
@@ -644,6 +652,7 @@ class Command(BaseCommand):
                 gather_nuclei_tags_activity,
                 run_crlfuzz_activity,
                 run_dalfox_activity,
+                run_loxs_activity,
                 run_s3scanner_activity,
                 run_acunetix_activity,
                 submit_live_subdomains_to_acunetix_activity,
@@ -651,6 +660,12 @@ class Command(BaseCommand):
                 run_react2shell_activity,
                 run_php2shell_activity,
                 run_node2shell_activity,
+                run_django4shell_activity,
+                run_log4shell_activity,
+                run_spring4shell_activity,
+                run_text4shell_activity,
+                run_java4shell_activity,
+                run_shellshock_activity,
                 run_wpscan_activity,
                 run_semgrep_activity,
                 run_wptaint_scan_activity,
@@ -793,7 +808,8 @@ class Command(BaseCommand):
                                  HostReconWorkflow, CIDRReconWorkflow, CodeScanWorkflow,
                                  DomainReconWorkflow, SubdomainReconWorkflow, URLCrawlWorkflow,
                                  URLDirSearchWorkflow, URLFuzzWorkflow, URLParamsFuzzWorkflow,
-                                 URLVulnWorkflow, URLAuthExtractWorkflow, AssessmentWorkflow,
+                                 URLVulnWorkflow, URLAuthExtractWorkflow, RoutedScanWorkflow,
+                                 AssessmentWorkflow,
                                  DiscoveryWorkflow, EnumerationWorkflow, AnalysisWorkflow,
                                  ValidationWorkflow, ReportingWorkflow]
                 all_workflows = [MasterScanWorkflow, NucleiPlannerWorkflow, SubScanWorkflow, StressTestWorkflow, StartupSyncWorkflow, ScheduledScanWorkflow, MonitoringWorkflow, GoExecutorTaskWorkflow, ApmeTaskWorkflow, RecalculateApmeWorkflow, CertificateResyncWorkflow, IdentityEnrichmentWorkflow, GeoLocalizeWorkflow, HackerOneImportWorkflow, HackerOneSyncBookmarkedWorkflow, ProxyFetchWorkflow, ToolProbeWorkflow, SingleTaskRetryWorkflow, FollowupPlanWorkflow, SafePocWorkflow, CopilotIndexWorkflow, MsfAuxWorkflow] + _p2_workflows + plugin_workflows
@@ -804,7 +820,8 @@ class Command(BaseCommand):
                                  HostReconWorkflow, CIDRReconWorkflow, CodeScanWorkflow,
                                  DomainReconWorkflow, SubdomainReconWorkflow, URLCrawlWorkflow,
                                  URLDirSearchWorkflow, URLFuzzWorkflow, URLParamsFuzzWorkflow,
-                                 URLVulnWorkflow, URLAuthExtractWorkflow, AssessmentWorkflow,
+                                 URLVulnWorkflow, URLAuthExtractWorkflow, RoutedScanWorkflow,
+                                 AssessmentWorkflow,
                                  DiscoveryWorkflow, EnumerationWorkflow, AnalysisWorkflow,
                                  ValidationWorkflow, ReportingWorkflow]
                 all_workflows = [MasterScanWorkflow, NucleiPlannerWorkflow, SubScanWorkflow, StressTestWorkflow, StartupSyncWorkflow, ScheduledScanWorkflow, MonitoringWorkflow, GoExecutorTaskWorkflow, ApmeTaskWorkflow, RecalculateApmeWorkflow, CertificateResyncWorkflow, IdentityEnrichmentWorkflow, GeoLocalizeWorkflow, HackerOneImportWorkflow, HackerOneSyncBookmarkedWorkflow, ProxyFetchWorkflow, ToolProbeWorkflow, SingleTaskRetryWorkflow, FollowupPlanWorkflow, SafePocWorkflow, CopilotIndexWorkflow, MsfAuxWorkflow] + _p2_workflows

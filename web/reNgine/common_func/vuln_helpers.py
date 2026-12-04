@@ -73,8 +73,29 @@ def save_vulnerability(vuln_data=None, scan_history=None, target_domain=None, de
 	if enrichment is None or not isinstance(enrichment, dict):
 		vuln_data['agent_enrichment'] = {}
 
-	# Check for False Positive rules
-	is_suppressed = False
+	# Built-in global noise denylist (Semgrep SRI/HTTP, testssl TLS laundry).
+	# Mark FP + suppressed so reports stay clean while keeping an audit row.
+	noise_reason = None
+	try:
+		from reNgine.noise_findings import match_noise_finding
+		noise_reason = match_noise_finding(
+			vuln_data.get('name'),
+			vuln_data.get('source'),
+		)
+	except Exception as e:
+		logger.error("Error checking noise denylist: %s", e)
+
+	if noise_reason:
+		validation_status = 'false_positive'
+		vuln_data['is_suppressed'] = True
+		vuln_data['validation_reason'] = noise_reason
+		enrichment = dict(vuln_data.get('agent_enrichment') or {})
+		enrichment.setdefault('validation_verdict', 'likely_fp')
+		enrichment.setdefault('rationale', noise_reason)
+		vuln_data['agent_enrichment'] = enrichment
+
+	# Check for per-domain False Positive rules
+	is_suppressed = bool(vuln_data.get('is_suppressed'))
 	try:
 		from startScan.models import FalsePositiveRule
 		rules = FalsePositiveRule.objects.filter(target_domain=target_domain, is_active=True)
@@ -137,6 +158,17 @@ def save_vulnerability(vuln_data=None, scan_history=None, target_domain=None, de
 					)
 			except Exception as e:
 				logger.error("Error registering AuthCandidate from vulnerability %s: %s", name, e)
+	elif noise_reason and (
+		vuln.validation_status != 'false_positive' or not vuln.is_suppressed
+	):
+		# Re-scan of a previously-new noise row: flip to FP + suppressed.
+		vuln.validation_status = 'false_positive'
+		vuln.is_suppressed = True
+		if not vuln.validation_reason:
+			vuln.validation_reason = noise_reason
+		vuln.save(update_fields=[
+			'validation_status', 'is_suppressed', 'validation_reason',
+		])
 	elif exploit_url and not vuln.exploit_url:
 		vuln.exploit_url = exploit_url
 		vuln.save()

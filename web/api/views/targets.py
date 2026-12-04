@@ -140,7 +140,11 @@ class AddTarget(APIView):
 				else:
 					extended_targets_created += 1
 			else:
-				regular_targets.append({'name': target_name, 'description': description})
+				regular_targets.append({
+					'name': target_name,
+					'description': description,
+					'target_type': effective_type,
+				})
 
 		status_import = False
 		if regular_targets:

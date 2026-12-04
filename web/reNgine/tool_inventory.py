@@ -42,6 +42,7 @@ _BINARY_ALIASES: dict[str, list[str]] = {
     'gospider': ['gospider'],
     'amass': ['amass'],
     'dalfox': ['dalfox'],
+    'loxs': ['loxs', 'loxs_cli.py'],
     'wafw00f': ['wafw00f'],
     'tlsx': ['tlsx'],
     'dnsx': ['dnsx'],

@@ -309,9 +309,8 @@ def start_scan_ui(request, slug, domain_id):
             scan.save()
 
         # Start the scan via Temporal durable workflow orchestration.
-        # initiate_scan_temporal performs the same scan bootstrap as the
-        # legacy Celery initiate_scan, then starts a MasterScanWorkflow on
-        # the Temporal cluster.
+        # initiate_scan_temporal bootstraps ScanHistory then routes via
+        # target_router to MasterScanWorkflow (domain) or RoutedScanWorkflow.
         kwargs = {
             'scan_history_id': scan.id,
             'domain_id': domain.id,
