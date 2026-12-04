@@ -1,5 +1,6 @@
 import json
 import logging
+import shlex
 
 from reNgine.utils.task import run_command, save_subdomain, save_employee
 from scanEngine.models import Proxy
@@ -19,13 +20,19 @@ def run_msftrecon(self, host: str, scan_history, results_dir: str) -> None:
     """
     proxy_obj = Proxy.objects.first()
     proxy = get_random_proxy() if proxy_obj and proxy_obj.use_proxy else None
+    if not proxy:
+        proxy = None
 
-    cmd = [_PYTHON, _SCRIPT, '-d', host, '-j']
-    if proxy:
-        cmd = ['proxychains4', '-q'] + cmd
+    # Keep as a shell string so run_command's ProxychainsWrapper can prepend
+    # `proxychains4 -f <temp.conf>` correctly when use_proxychains/use_tor is on.
+    # Never use bare `proxychains4 -q` — that hits the image default socks4
+    # 127.0.0.1:9050 and raises Connection refused.
+    cmd = ' '.join(
+        shlex.quote(part) for part in [_PYTHON, _SCRIPT, '-d', host, '-j']
+    )
 
     logger.info("msftrecon starting for %s", host)
-    return_code, output = run_command(cmd, cwd=results_dir)
+    return_code, output = run_command(cmd, cwd=results_dir, proxy=proxy)
 
     if not output or not output.strip():
         logger.info("msftrecon produced no output for %s (exit_code=%s)", host, return_code)
@@ -40,6 +47,10 @@ def run_msftrecon(self, host: str, scan_history, results_dir: str) -> None:
             len(output),
             return_code,
         )
+        return
+
+    if data.get('error'):
+        logger.info("msftrecon reported error for %s: %s", host, data['error'])
         return
 
     ctx = {'scan_history_id': scan_history.id, 'source': 'msftrecon'}

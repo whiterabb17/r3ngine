@@ -108,6 +108,8 @@ def osint(self, host=None, ctx={}, description=None):
     if (
         OSINT_DORK in config
         or OSINT_CUSTOM_DORK in config
+        or config.get(DORK_ENGINES)
+        or config.get('dork_engine')
         or self.scan.cfg_custom_dorks
     ):
         results.append(

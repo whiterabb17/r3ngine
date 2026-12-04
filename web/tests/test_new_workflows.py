@@ -69,6 +69,49 @@ class TestWordPressWorkflow(TestCase):
         self.assertIn('RunNucleiActivity', names)
 
 
+class TestRoutedScanWorkflow(TestCase):
+    @patch('temporalio.workflow.execute_child_workflow', new_callable=AsyncMock)
+    @patch('temporalio.workflow.execute_activity', new_callable=AsyncMock)
+    @patch('temporalio.workflow.info')
+    async def test_runs_child_then_finalize(self, mock_info, mock_exec_activity, mock_exec_child):
+        from reNgine.temporal_workflows import RoutedScanWorkflow
+
+        mock_info.return_value = MagicMock(workflow_id='routed-1', run_id='abcdef0123456789')
+        mock_exec_child.return_value = True
+        mock_exec_activity.return_value = True
+
+        ok = await RoutedScanWorkflow().run({
+            'scan_history_id': 1,
+            'routed_workflow': 'HostReconWorkflow',
+            'target': '192.0.2.1',
+            'target_type': 'ip',
+            'yaml_configuration': {},
+        })
+        self.assertTrue(ok)
+        mock_exec_child.assert_awaited_once()
+        self.assertEqual(mock_exec_child.await_args.args[0], 'HostReconWorkflow')
+        activity_names = [c.args[0] for c in mock_exec_activity.call_args_list]
+        self.assertIn('SendScanNotificationActivity', activity_names)
+        finalize_ctx = mock_exec_activity.await_args.args[1]
+        self.assertEqual(finalize_ctx.get('force_scan_status'), 2)  # SUCCESS_TASK
+
+    @patch('temporalio.workflow.logger')
+    @patch('temporalio.workflow.execute_activity', new_callable=AsyncMock)
+    async def test_missing_routed_workflow_still_finalizes(self, mock_exec_activity, _mock_logger):
+        from reNgine.temporal_workflows import RoutedScanWorkflow
+
+        mock_exec_activity.return_value = True
+        ok = await RoutedScanWorkflow().run({
+            'scan_history_id': 1,
+            'yaml_configuration': {},
+        })
+        self.assertFalse(ok)
+        activity_names = [c.args[0] for c in mock_exec_activity.call_args_list]
+        self.assertIn('SendScanNotificationActivity', activity_names)
+        finalize_ctx = mock_exec_activity.await_args.args[1]
+        self.assertEqual(finalize_ctx.get('force_scan_status'), 0)  # FAILED_TASK
+
+
 class TestHostReconWorkflow(TestCase):
     @patch('temporalio.workflow.execute_activity', new_callable=AsyncMock)
     async def test_runs_port_scan_and_ssh_audit(self, mock_exec):

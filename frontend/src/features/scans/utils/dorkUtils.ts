@@ -144,16 +144,60 @@ export const DORK_PATTERNS = {
   ]
 };
 
-export const generateDorks = (domains: string[]): string => {
-  let allDorks: string[] = [];
-  
-  domains.forEach(domain => {
-    Object.values(DORK_PATTERNS).forEach(patterns => {
-      patterns.forEach(pattern => {
+export type DorkCategoryKey = keyof typeof DORK_PATTERNS;
+
+export const DORK_CATEGORY_LABELS: Record<DorkCategoryKey, string> = {
+  files_sensitive: 'Sensitive files',
+  credentials_secrets: 'Credentials / secrets',
+  directories_indexing: 'Directory indexing',
+  admin_panels: 'Admin / login',
+  debug_errors: 'Debug / errors',
+  tech_exposure: 'Tech exposure',
+  api_exposure: 'API exposure',
+  cloud_storage: 'Cloud storage',
+  ci_cd_devops: 'CI/CD',
+  containers_k8s: 'Containers / k8s',
+  webshells_backdoors: 'Webshells',
+};
+
+export const estimateDorkCount = (
+  domains: string[],
+  categories?: DorkCategoryKey[],
+): number => {
+  const keys = categories?.length
+    ? categories
+    : (Object.keys(DORK_PATTERNS) as DorkCategoryKey[]);
+  let n = 0;
+  domains.forEach(() => {
+    keys.forEach((k) => {
+      n += DORK_PATTERNS[k]?.length || 0;
+    });
+  });
+  return n;
+};
+
+export const generateDorks = (
+  domains: string[],
+  categories?: DorkCategoryKey[],
+  maxQueries?: number,
+): string => {
+  const keys = categories?.length
+    ? categories
+    : (Object.keys(DORK_PATTERNS) as DorkCategoryKey[]);
+  const allDorks: string[] = [];
+
+  domains.forEach((domain) => {
+    keys.forEach((key) => {
+      (DORK_PATTERNS[key] || []).forEach((pattern) => {
         allDorks.push(pattern.replace(/{domain}/g, domain));
       });
     });
   });
 
-  return allDorks.join('\n');
+  const capped =
+    typeof maxQueries === 'number' && maxQueries > 0
+      ? allDorks.slice(0, maxQueries)
+      : allDorks;
+
+  return capped.join('\n');
 };

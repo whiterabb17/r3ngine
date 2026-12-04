@@ -73,8 +73,29 @@ def save_vulnerability(vuln_data=None, scan_history=None, target_domain=None, de
 	if enrichment is None or not isinstance(enrichment, dict):
 		vuln_data['agent_enrichment'] = {}
 
-	# Check for False Positive rules
-	is_suppressed = False
+	# Built-in global noise denylist (Semgrep SRI/HTTP, testssl TLS laundry).
+	# Mark FP + suppressed so reports stay clean while keeping an audit row.
+	noise_reason = None
+	try:
+		from reNgine.noise_findings import match_noise_finding
+		noise_reason = match_noise_finding(
+			vuln_data.get('name'),
+			vuln_data.get('source'),
+		)
+	except Exception as e:
+		logger.error("Error checking noise denylist: %s", e)
+
+	if noise_reason:
+		validation_status = 'false_positive'
+		vuln_data['is_suppressed'] = True
+		vuln_data['validation_reason'] = noise_reason
+		enrichment = dict(vuln_data.get('agent_enrichment') or {})
+		enrichment.setdefault('validation_verdict', 'likely_fp')
+		enrichment.setdefault('rationale', noise_reason)
+		vuln_data['agent_enrichment'] = enrichment
+
+	# Check for per-domain False Positive rules
+	is_suppressed = bool(vuln_data.get('is_suppressed'))
 	try:
 		from startScan.models import FalsePositiveRule
 		rules = FalsePositiveRule.objects.filter(target_domain=target_domain, is_active=True)
@@ -109,18 +130,22 @@ def save_vulnerability(vuln_data=None, scan_history=None, target_domain=None, de
 		vuln.save()
 
 		# Centralized Brute-Force Candidate Registration
+		# Only for real HTTP(S) findings — cloud URIs like s3://provider/bucket
+		# (and names containing "admin") must not create AuthCandidate rows with
+		# a bogus host (e.g. "linode" / "aws").
 		auth_keywords = ['login', 'admin', 'auth', 'portal', 'credentials', 'password']
 		name = (vuln_data.get('name') or '').lower()
 		description = (vuln_data.get('description') or '').lower()
-		
-		if any(k in name or k in description for k in auth_keywords):
+		http_url = vuln_data.get('http_url', '') or ''
+		parsed = urlparse(http_url)
+		is_http_finding = parsed.scheme in ('http', 'https') and bool(parsed.hostname)
+
+		if is_http_finding and any(k in name or k in description for k in auth_keywords):
 			try:
 				from reNgine.utilities import save_auth_candidate
-				http_url = vuln_data.get('http_url', '')
-				parsed = urlparse(http_url)
 				port = parsed.port or (443 if parsed.scheme == 'https' else 80)
 				target = parsed.hostname
-				
+
 				if target:
 					save_auth_candidate(
 						scan_history=scan_history,
@@ -133,6 +158,17 @@ def save_vulnerability(vuln_data=None, scan_history=None, target_domain=None, de
 					)
 			except Exception as e:
 				logger.error("Error registering AuthCandidate from vulnerability %s: %s", name, e)
+	elif noise_reason and (
+		vuln.validation_status != 'false_positive' or not vuln.is_suppressed
+	):
+		# Re-scan of a previously-new noise row: flip to FP + suppressed.
+		vuln.validation_status = 'false_positive'
+		vuln.is_suppressed = True
+		if not vuln.validation_reason:
+			vuln.validation_reason = noise_reason
+		vuln.save(update_fields=[
+			'validation_status', 'is_suppressed', 'validation_reason',
+		])
 	elif exploit_url and not vuln.exploit_url:
 		vuln.exploit_url = exploit_url
 		vuln.save()
@@ -190,11 +226,37 @@ def save_vulnerability(vuln_data=None, scan_history=None, target_domain=None, de
 	return vuln, created
 
 
+def _parse_estimated_cvss_score(content):
+	"""Extract a 0.0–10.0 float from the first line of an Estimated CVSS section."""
+	if not content:
+		return None
+	first_line = content.strip().split('\n', 1)[0].strip()
+	# Allow optional surrounding text like "7.5" or "Score: 7.5"
+	match = re.search(r'(\d+(?:\.\d+)?)', first_line)
+	if not match:
+		return None
+	try:
+		score = float(match.group(1))
+	except (TypeError, ValueError):
+		return None
+	if 0.0 <= score <= 10.0:
+		return score
+	return None
+
+
 def parse_llm_vulnerability_report(report):
 	# Do not globally strip '**' as we want to preserve markdown bolding in the Remediation playbook.
 	data = {}
 	# Split on the main headers, optionally allowing markdown bold/italic asterisks or header hashes around them.
-	sections = re.split(r'\n(?=[#\s\*]*(?:Description|Impact|Remediation|References)[#\s\*]*\s*:)', report.strip(), flags=re.IGNORECASE)
+	# "Estimated CVSS Score" / "CVSS Score" must be matched before bare section names that share prefixes.
+	_SECTION_HEADER = (
+		r'(?:Estimated\s+CVSS\s+Score|CVSS\s+Score|Description|Impact|Remediation|References)'
+	)
+	sections = re.split(
+		rf'\n(?=[#\s\*]*{_SECTION_HEADER}[#\s\*]*\s*:)',
+		report.strip(),
+		flags=re.IGNORECASE,
+	)
 
 	for section in sections:
 		if not section.strip():
@@ -202,24 +264,37 @@ def parse_llm_vulnerability_report(report):
 
 		# Accept headers with or without asterisks/hashes, and with or without spaces.
 		match = re.match(
-			r'^[#\s\*]*(Description|Impact|Remediation|References)[#\s\*]*\s*:\s*(.*)',
+			rf'^[#\s\*]*{_SECTION_HEADER}[#\s\*]*\s*:\s*(.*)',
 			section.strip(),
 			re.DOTALL | re.IGNORECASE,
 		)
 		if not match:
 			continue
 
-		section_title = match.group(1).title()
-		content = match.group(2).strip()
+		header_match = re.match(
+			rf'^[#\s\*]*({_SECTION_HEADER})[#\s\*]*\s*:',
+			section.strip(),
+			re.IGNORECASE,
+		)
+		if not header_match:
+			continue
 
-		if section_title == 'Description':
+		raw_title = re.sub(r'\s+', ' ', header_match.group(1).strip())
+		normalized = raw_title.lower()
+		content = match.group(1).strip()
+
+		if normalized == 'description':
 			data['description'] = content
-		elif section_title == 'Impact':
+		elif normalized == 'impact':
 			data['impact'] = content
-		elif section_title == 'Remediation':
+		elif normalized == 'remediation':
 			data['remediation'] = content
-		elif section_title == 'References':
+		elif normalized == 'references':
 			data['references'] = [ref.strip() for ref in content.split('\n') if ref.strip()]
+		elif normalized in ('estimated cvss score', 'cvss score'):
+			score = _parse_estimated_cvss_score(content)
+			if score is not None:
+				data['estimated_cvss_score'] = score
 
 	return data
 

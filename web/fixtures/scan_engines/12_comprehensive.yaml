@@ -91,10 +91,20 @@
         misconfig: true
         domain_security:
           spoofcheck: true
+        dork_engine:
+          enabled: true
+          free_cascade: true
+          scrape_fallback: true
+          max_queries_per_scan: 120
+          providers:
+            - serper
+            - serpapi
+            - brave
+            - google_cse
+            - searxng
+            - xnldorker
         dork_engines:
-          - gofuzz
           - dorks_hunter
-          - xnldorker
       dir_file_fuzz:
         auto_calibration: true
         run_ffuf: true
@@ -252,6 +262,10 @@
           run_cpanel2shell: true
           cpanel_user_wordlist: /usr/src/wordlist/cpanel_users.txt
           proxy_type: rotating
+        php_scanner:
+          run_php2shell: true
+        node_scanner:
+          run_node2shell: true
       vigolium_discovery:
         run_vigolium_discovery: true
         strategy: balanced

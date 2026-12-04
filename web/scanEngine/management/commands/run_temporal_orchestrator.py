@@ -74,6 +74,9 @@ from reNgine.temporal_workflows import (
     ToolProbeWorkflow,
     SingleTaskRetryWorkflow,
     FollowupPlanWorkflow,
+    SafePocWorkflow,
+    CopilotIndexWorkflow,
+    MsfAuxWorkflow,
     # Phase 2 — rengine-ng standalone workflows
     UserHuntWorkflow,
     URLBypassWorkflow,
@@ -89,6 +92,7 @@ from reNgine.temporal_workflows import (
     URLParamsFuzzWorkflow,
     URLVulnWorkflow,
     URLAuthExtractWorkflow,
+    RoutedScanWorkflow,
 )
 
 from reNgine.temporal.workflows.assessment_workflow import (
@@ -126,6 +130,18 @@ from reNgine.temporal.activities.followups import (
     followup_dispatch_step_activity,
     followup_wait_workflow_activity,
 )
+from reNgine.temporal.activities.safe_poc import (
+    safe_poc_check_abort_activity,
+    safe_poc_execute_activity,
+)
+from reNgine.temporal.activities.copilot_index import (
+    index_scan_for_copilot_activity,
+)
+from reNgine.temporal.activities.msf_aux import (
+    msf_aux_check_abort_activity,
+    msf_aux_execute_activity,
+    msf_aux_mark_failed_activity,
+)
 
 # Activities (all Python-side activities are registered here)
 from reNgine.temporal_activities import (
@@ -159,6 +175,7 @@ from reNgine.temporal_activities import (
     parse_http_crawl_results_activity,
     run_port_scan_activity,
     run_screenshot_activity,
+    run_performance_benchmark_activity,
     run_fetch_url_activity,
     parse_enumeration_results_activity,
 
@@ -183,11 +200,20 @@ from reNgine.temporal_activities import (
     gather_nuclei_tags_activity,
     run_crlfuzz_activity,
     run_dalfox_activity,
+    run_loxs_activity,
     run_s3scanner_activity,
     run_acunetix_activity,
     submit_live_subdomains_to_acunetix_activity,
     run_cpanel_scan_activity,
     run_react2shell_activity,
+    run_php2shell_activity,
+    run_node2shell_activity,
+    run_django4shell_activity,
+    run_log4shell_activity,
+    run_spring4shell_activity,
+    run_text4shell_activity,
+    run_java4shell_activity,
+    run_shellshock_activity,
     run_wpscan_activity,
     run_semgrep_activity,
     run_vigolium_harvest_activity,
@@ -299,7 +325,8 @@ _STARTUP_SYNC_TASKS = [
     ("sync_semgrep_rules", 30, False),
     ("recover_stuck_scans", 30, True),
     ("sync_cve_data", 300, False),
-    ("sync_epss_data", 10, False),
+    # EPSS full-catalog sync is daily at 08:00 only — avoid stacking a
+    # ~200k-row upsert with recover/CVE work on every orchestrator restart.
 ]
 
 
@@ -599,6 +626,7 @@ class Command(BaseCommand):
                 prepare_port_scan_activity,
                 parse_port_scan_results_activity,
                 run_screenshot_activity,
+                run_performance_benchmark_activity,
                 run_fetch_url_activity,
                 parse_enumeration_results_activity,
 
@@ -624,11 +652,20 @@ class Command(BaseCommand):
                 gather_nuclei_tags_activity,
                 run_crlfuzz_activity,
                 run_dalfox_activity,
+                run_loxs_activity,
                 run_s3scanner_activity,
                 run_acunetix_activity,
                 submit_live_subdomains_to_acunetix_activity,
                 run_cpanel_scan_activity,
                 run_react2shell_activity,
+                run_php2shell_activity,
+                run_node2shell_activity,
+                run_django4shell_activity,
+                run_log4shell_activity,
+                run_spring4shell_activity,
+                run_text4shell_activity,
+                run_java4shell_activity,
+                run_shellshock_activity,
                 run_wpscan_activity,
                 run_semgrep_activity,
                 run_wptaint_scan_activity,
@@ -732,6 +769,12 @@ class Command(BaseCommand):
                 followup_check_abort_activity,
                 followup_dispatch_step_activity,
                 followup_wait_workflow_activity,
+                safe_poc_check_abort_activity,
+                safe_poc_execute_activity,
+                index_scan_for_copilot_activity,
+                msf_aux_check_abort_activity,
+                msf_aux_execute_activity,
+                msf_aux_mark_failed_activity,
                 verify_evidence_integrity_activity,
                 
                 # Plugin lifecycle
@@ -765,10 +808,11 @@ class Command(BaseCommand):
                                  HostReconWorkflow, CIDRReconWorkflow, CodeScanWorkflow,
                                  DomainReconWorkflow, SubdomainReconWorkflow, URLCrawlWorkflow,
                                  URLDirSearchWorkflow, URLFuzzWorkflow, URLParamsFuzzWorkflow,
-                                 URLVulnWorkflow, URLAuthExtractWorkflow, AssessmentWorkflow,
+                                 URLVulnWorkflow, URLAuthExtractWorkflow, RoutedScanWorkflow,
+                                 AssessmentWorkflow,
                                  DiscoveryWorkflow, EnumerationWorkflow, AnalysisWorkflow,
                                  ValidationWorkflow, ReportingWorkflow]
-                all_workflows = [MasterScanWorkflow, NucleiPlannerWorkflow, SubScanWorkflow, StressTestWorkflow, StartupSyncWorkflow, ScheduledScanWorkflow, MonitoringWorkflow, GoExecutorTaskWorkflow, ApmeTaskWorkflow, RecalculateApmeWorkflow, CertificateResyncWorkflow, IdentityEnrichmentWorkflow, GeoLocalizeWorkflow, HackerOneImportWorkflow, HackerOneSyncBookmarkedWorkflow, ProxyFetchWorkflow, ToolProbeWorkflow, SingleTaskRetryWorkflow, FollowupPlanWorkflow] + _p2_workflows + plugin_workflows
+                all_workflows = [MasterScanWorkflow, NucleiPlannerWorkflow, SubScanWorkflow, StressTestWorkflow, StartupSyncWorkflow, ScheduledScanWorkflow, MonitoringWorkflow, GoExecutorTaskWorkflow, ApmeTaskWorkflow, RecalculateApmeWorkflow, CertificateResyncWorkflow, IdentityEnrichmentWorkflow, GeoLocalizeWorkflow, HackerOneImportWorkflow, HackerOneSyncBookmarkedWorkflow, ProxyFetchWorkflow, ToolProbeWorkflow, SingleTaskRetryWorkflow, FollowupPlanWorkflow, SafePocWorkflow, CopilotIndexWorkflow, MsfAuxWorkflow] + _p2_workflows + plugin_workflows
                 all_activities.extend(plugin_activities)
             except Exception as e:
                 logger.error("Failed to load dynamic plugin temporal exports: %s", e)
@@ -776,10 +820,11 @@ class Command(BaseCommand):
                                  HostReconWorkflow, CIDRReconWorkflow, CodeScanWorkflow,
                                  DomainReconWorkflow, SubdomainReconWorkflow, URLCrawlWorkflow,
                                  URLDirSearchWorkflow, URLFuzzWorkflow, URLParamsFuzzWorkflow,
-                                 URLVulnWorkflow, URLAuthExtractWorkflow, AssessmentWorkflow,
+                                 URLVulnWorkflow, URLAuthExtractWorkflow, RoutedScanWorkflow,
+                                 AssessmentWorkflow,
                                  DiscoveryWorkflow, EnumerationWorkflow, AnalysisWorkflow,
                                  ValidationWorkflow, ReportingWorkflow]
-                all_workflows = [MasterScanWorkflow, NucleiPlannerWorkflow, SubScanWorkflow, StressTestWorkflow, StartupSyncWorkflow, ScheduledScanWorkflow, MonitoringWorkflow, GoExecutorTaskWorkflow, ApmeTaskWorkflow, RecalculateApmeWorkflow, CertificateResyncWorkflow, IdentityEnrichmentWorkflow, GeoLocalizeWorkflow, HackerOneImportWorkflow, HackerOneSyncBookmarkedWorkflow, ProxyFetchWorkflow, ToolProbeWorkflow, SingleTaskRetryWorkflow, FollowupPlanWorkflow] + _p2_workflows
+                all_workflows = [MasterScanWorkflow, NucleiPlannerWorkflow, SubScanWorkflow, StressTestWorkflow, StartupSyncWorkflow, ScheduledScanWorkflow, MonitoringWorkflow, GoExecutorTaskWorkflow, ApmeTaskWorkflow, RecalculateApmeWorkflow, CertificateResyncWorkflow, IdentityEnrichmentWorkflow, GeoLocalizeWorkflow, HackerOneImportWorkflow, HackerOneSyncBookmarkedWorkflow, ProxyFetchWorkflow, ToolProbeWorkflow, SingleTaskRetryWorkflow, FollowupPlanWorkflow, SafePocWorkflow, CopilotIndexWorkflow, MsfAuxWorkflow] + _p2_workflows
 
             # -------------------------------------------------------------------
             # Start the Temporal Worker

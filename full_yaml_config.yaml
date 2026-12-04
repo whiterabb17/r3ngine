@@ -139,10 +139,19 @@ osint:
   misconfig: true
   domain_security:
     spoofcheck: true
-  dork_engines:
-    - gofuzz
-    # - dorks_hunter
-    # - xnldorker
+  dork_engine:
+    enabled: true
+    providers: [serper, serpapi, brave, google_cse, searxng, xnldorker]
+    max_queries_per_scan: 120
+    max_pages_per_query: 2
+    free_cascade: true
+    scrape_fallback: true
+    use_proxy_for_scrape: true
+    consolidate: true
+    cache_ttl_hours: 72
+    xnldorker_sources: [duckduckgo, bing, startpage, yahoo]
+  dork_engines: []
+    # - dorks_hunter   # optional categorized pack
 
 # ---------------------------------------------------------------------------
 # TIER 1 — SpiderFoot OSINT
@@ -359,6 +368,7 @@ secret_scanning:
 vulnerability_scan:
   run_nuclei: true
   run_dalfox: true
+  run_loxs: false
   run_crlfuzz: true
   run_acunetix: true                 # Requires AcunetixAPIKey configured in Django admin
   run_wpscan: true
@@ -420,6 +430,24 @@ vulnerability_scan:
     delay: 0
     threads: 10
 
+  # Loxs — SCAN & REMEDIATE only (no exploit payloads persisted to DB).
+  loxs:
+    scan_lfi: false
+    scan_or: false
+    scan_sqli: false
+    scan_xss: false
+    scan_crlf: false
+    threads: 5
+    timeout: 0.5
+    sqli_threshold: 10
+    cookie: ''
+    lfi_success_criteria: 'root:x:0:'
+    payloads:
+      lfi: ''
+      or: ''
+      sqli: ''
+      xss: ''
+
   s3scanner:
     threads: 10
     providers:
@@ -441,6 +469,33 @@ vulnerability_scan:
     run_cpanel2shell: true
     cpanel_user_wordlist: /usr/src/wordlist/cpanel_users.txt
     proxy_type: rotating          # rotating | single
+
+  react_scanner:
+    run_react2shell: true         # Assetnote react2shell (CVE-2025-55182 / CVE-2025-66478)
+
+  php_scanner:
+    run_php2shell: true           # Assetnote php2shell (CVE-2026-109618 / CVE-2026-109619)
+
+  node_scanner:
+    run_node2shell: true          # Assetnote node2shell (CVE-2026-111497)
+
+  django_scanner:
+    run_django4shell: true        # Unauth Django4Shell heuristics (CVE-2026-124827)
+
+  log4shell_scanner:
+    run_log4shell: true           # Focused Nuclei Log4Shell / Log4j OAST
+
+  spring_scanner:
+    run_spring4shell: true        # Focused Nuclei Spring4Shell
+
+  text_scanner:
+    run_text4shell: true          # Focused Nuclei Text4Shell (Commons Text)
+
+  java_scanner:
+    run_java4shell: true          # Passive Java4Shell fingerprint (no crash trigger)
+
+  shellshock_scanner:
+    run_shellshock: true          # Focused Nuclei Shellshock / CGI bash
 
   wpscan_enumeration: vp,vt,u     # WPScan enumeration options
   wpscan_detection_mode: mixed    # mixed | passive | aggressive

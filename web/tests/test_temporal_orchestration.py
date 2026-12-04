@@ -105,6 +105,58 @@ class TestTemporalOrchestration(TestCase):
     @patch('reNgine.temporal_client.TemporalClientProvider.get_client', new_callable=AsyncMock)
     @patch('reNgine.tasks.scan_init.save_endpoint')
     @patch('reNgine.tasks.scan_init.send_scan_notif')
+    def test_initiate_scan_temporal_routes_ip_to_routed_scan(self, mock_send_notif, mock_save_endpoint, mock_get_client):
+        """IP targets start RoutedScanWorkflow wrapping HostReconWorkflow."""
+        from reNgine.tasks import initiate_scan_temporal
+
+        ip_domain, _ = Domain.objects.get_or_create(
+            name='198.51.100.20',
+            defaults={
+                'target_type': 'ip',
+                'ip_address_cidr': '198.51.100.20',
+            },
+        )
+        ip_domain.target_type = 'ip'
+        ip_domain.ip_address_cidr = '198.51.100.20'
+        ip_domain.save()
+        ip_scan = ScanHistory.objects.create(
+            domain=ip_domain,
+            scan_type=self.engine,
+            start_scan_date=timezone.now(),
+            tasks=[],
+            results_dir=tempfile.mkdtemp(prefix='rengine_test_ip_scan_'),
+        )
+        self.addCleanup(lambda: shutil.rmtree(ip_scan.results_dir, ignore_errors=True))
+
+        mock_handle = MagicMock()
+        mock_handle.id = "mock-routed-workflow-id"
+        mock_client = AsyncMock()
+        mock_client.start_workflow.return_value = mock_handle
+        mock_get_client.return_value = mock_client
+
+        mock_endpoint = MagicMock(is_alive=False)
+        mock_endpoint.techs.all.return_value = []
+        mock_save_endpoint.return_value = (mock_endpoint, True)
+
+        result = initiate_scan_temporal(
+            scan_history_id=ip_scan.id,
+            domain_id=ip_domain.id,
+            engine_id=self.engine.id,
+        )
+
+        self.assertTrue(result['success'])
+        mock_client.start_workflow.assert_called_once()
+        args, kwargs = mock_client.start_workflow.call_args
+        self.assertEqual(args[0], "RoutedScanWorkflow")
+        temporal_ctx = kwargs['args'][0]
+        self.assertEqual(temporal_ctx.get('routed_workflow'), 'HostReconWorkflow')
+        self.assertEqual(temporal_ctx.get('target_type'), 'ip')
+        self.assertEqual(temporal_ctx.get('host'), '198.51.100.20')
+        self.assertEqual(temporal_ctx.get('hosts'), ['198.51.100.20'])
+
+    @patch('reNgine.temporal_client.TemporalClientProvider.get_client', new_callable=AsyncMock)
+    @patch('reNgine.tasks.scan_init.save_endpoint')
+    @patch('reNgine.tasks.scan_init.send_scan_notif')
     def test_initiate_subscan_temporal(self, mock_send_notif, mock_save_endpoint, mock_get_client):
         """Test that initiate_subscan_temporal sets up subscan record and triggers SubScanWorkflow on Temporal."""
         from reNgine.tasks import initiate_subscan_temporal

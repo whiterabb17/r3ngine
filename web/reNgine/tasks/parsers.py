@@ -1,8 +1,19 @@
+import json
 import logging
 
 from reNgine.definitions import *
 
 logger = logging.getLogger(__name__)
+
+
+# Public (all-users) ACL flags that mean the bucket is misconfigured for assessment.
+_S3_PUBLIC_PERM_LABELS = (
+	('perm_all_users_read', 'public read'),
+	('perm_all_users_write', 'public write'),
+	('perm_all_users_read_acl', 'public read ACL'),
+	('perm_all_users_write_acl', 'public write ACL'),
+	('perm_all_users_full_control', 'public full control'),
+)
 
 
 def parse_s3scanner_result(line):
@@ -28,6 +39,74 @@ def parse_s3scanner_result(line):
 		'perm_all_users_full_control': bucket['perm_all_users_full_control'],
 		'num_objects': bucket['num_objects'],
 		'size': bucket['bucket_size']
+	}
+
+
+def s3_bucket_public_issues(bucket_result):
+	"""Return human-readable public ACL issues from a parsed s3scanner result."""
+	issues = []
+	for key, label in _S3_PUBLIC_PERM_LABELS:
+		if int(bucket_result.get(key) or 0):
+			issues.append(label)
+	return issues
+
+
+def s3_bucket_misconfig_severity(bucket_result):
+	"""Severity for a misconfigured bucket: write/full-control → high, read → medium."""
+	if any(int(bucket_result.get(k) or 0) for k in (
+		'perm_all_users_write',
+		'perm_all_users_write_acl',
+		'perm_all_users_full_control',
+	)):
+		return 3
+	if any(int(bucket_result.get(k) or 0) for k in (
+		'perm_all_users_read',
+		'perm_all_users_read_acl',
+	)):
+		return 2
+	return 2
+
+
+def build_s3_bucket_misconfig_vuln(bucket_result, issues=None):
+	"""Build save_vulnerability kwargs for a publicly misconfigured bucket.
+
+	Returns None when the bucket has no public ACL issues.
+	"""
+	issues = list(issues) if issues is not None else s3_bucket_public_issues(bucket_result)
+	if not issues:
+		return None
+
+	provider = (bucket_result.get('provider') or 'unknown').strip() or 'unknown'
+	name = (bucket_result.get('name') or '').strip()
+	region = (bucket_result.get('region') or '').strip() or 'unknown'
+	num_objects = int(bucket_result.get('num_objects') or 0)
+	size = int(bucket_result.get('size') or 0)
+	issue_list = ', '.join(issues)
+	http_url = f's3://{provider}/{name}'
+
+	return {
+		'name': f'Misconfigured Cloud Bucket ({provider}): {name}',
+		'severity': s3_bucket_misconfig_severity(bucket_result),
+		'type': 'Cloud Misconfiguration',
+		'source': 's3scanner',
+		'template_id': 's3scanner-public-acl',
+		'http_url': http_url,
+		'description': (
+			f'Cloud object-storage bucket `{name}` on provider `{provider}` '
+			f'(region `{region}`) allows {issue_list}. '
+			f'Enumerated objects={num_objects}, size={size}.'
+		),
+		'impact': (
+			'Public bucket ACLs can expose or allow modification of stored objects, '
+			'leading to data disclosure, tampering, malware hosting, or account abuse.'
+		),
+		'remediation': (
+			'Remove public ACLs / policies that grant AllUsers read or write. '
+			'Prefer private buckets with least-privilege IAM or signed URLs. '
+			'Confirm bucket ownership and rotate any exposed credentials.'
+		),
+		'tags': ['cloud', 'bucket', 's3', 'misconfiguration', provider],
+		'dedup_fields': ['name', 'http_url', 'scan_history'],
 	}
 
 
@@ -127,14 +206,207 @@ def parse_crlfuzz_result(url):
 		'source': CRLFUZZ,
 	}
 
+
+def parse_loxs_result(line):
+	"""Parse one loxs_cli JSONL finding into save_vulnerability kwargs.
+
+	SCAN & REMEDIATE ONLY: strips payloads / weaponized URLs / exploit strings.
+	Persists vulnerable status, clean base URL, non-weaponized evidence, and
+	hardening guidance.
+	"""
+	mode = (line.get('type') or '').lower().strip()
+	meta = LOXS_MODE_META.get(mode) or {
+		'name': f'Loxs ({mode or "unknown"})',
+		'type': (mode or 'unknown').upper(),
+		'cwe': None,
+	}
+	base_url = (line.get('url') or '').strip()
+	# Never persist weaponized query strings — prefer clean base URL only.
+	if '?' in base_url:
+		from urllib.parse import urlsplit, urlunsplit, parse_qs, urlencode
+		parts = urlsplit(base_url)
+		params = parse_qs(parts.query, keep_blank_values=True)
+		cleaned = {k: [''] for k in params}
+		base_url = urlunsplit(
+			(parts.scheme, parts.netloc, parts.path, urlencode(cleaned, doseq=True), '')
+		)
+
+	param = (line.get('param') or '').strip() or None
+	evidence = (line.get('evidence') or '').strip()
+	# Drop anything that looks like a probe/payload leaked into evidence.
+	for banned in ('payload', '<script', 'sleep(', 'xor(', '../', '%0d%0a', 'union select'):
+		if banned.lower() in evidence.lower():
+			evidence = 'indicator matched during scan'
+			break
+
+	hardening = line.get('hardening') or LOXS_HARDENING.get(mode) or []
+	if isinstance(hardening, str):
+		hardening = [hardening]
+	hardening = [h for h in hardening if h and isinstance(h, str)]
+
+	sev_key = str(line.get('severity') or 'high').lower()
+	severity = LOXS_SEVERITY_MAP.get(sev_key, 3)
+
+	where = f' on parameter "{param}"' if param else ''
+	desc_parts = [
+		f'{meta["name"]} indicated{where} at {base_url or "target"}.',
+	]
+	if evidence:
+		desc_parts.append(f'Evidence: {evidence}.')
+	desc_parts.append('Remediation / hardening:')
+	for item in hardening:
+		desc_parts.append(f'- {item}')
+
+	out = {
+		'name': meta['name'],
+		'type': meta['type'],
+		'severity': severity,
+		'description': '<br>'.join(desc_parts),
+		'source': LOXS,
+		# http_url is passed separately by the task using base_url
+		'_clean_http_url': base_url,
+	}
+	if meta.get('cwe'):
+		out['cwe_ids'] = [meta['cwe']]
+	return out
+
+def load_smugglex_findings(path):
+	"""Load vulnerable SmuggleX checks from a JSON report file.
+
+	SmuggleX 0.4 writes one JSON document::
+
+	    {"smugglex_version": "...", "results": [{"target": "...", "checks": [...]}], ...}
+
+	Older NDJSON (one finding object per line) is still accepted. Pretty-printed
+	report files must not be read line-by-line — string array elements such as
+	diagnostics would otherwise be passed to ``parse_smugglex_result`` and raise
+	``AttributeError: 'str' object has no attribute 'get'``.
+
+	Args:
+		path: Path to ``smugglex_output.json``.
+
+	Returns:
+		list[dict]: Normalized finding dicts for ``parse_smugglex_result``.
+	"""
+	try:
+		with open(path, 'r', encoding='utf-8') as fh:
+			raw = fh.read().strip()
+	except OSError:
+		return []
+	if not raw:
+		return []
+
+	try:
+		data = json.loads(raw)
+	except json.JSONDecodeError:
+		findings = []
+		for line in raw.splitlines():
+			line = line.strip()
+			if not line:
+				continue
+			try:
+				obj = json.loads(line)
+			except json.JSONDecodeError:
+				continue
+			if isinstance(obj, dict):
+				findings.extend(_smugglex_findings_from_obj(obj))
+		return findings
+
+	return _smugglex_findings_from_obj(data)
+
+
+def _smugglex_findings_from_obj(data):
+	"""Normalize a parsed SmuggleX JSON value into vulnerable finding dicts."""
+	if isinstance(data, list):
+		out = []
+		for item in data:
+			out.extend(_smugglex_findings_from_obj(item))
+		return out
+
+	if not isinstance(data, dict):
+		return []
+
+	# Full report envelope from ``smugglex --json -o``.
+	if isinstance(data.get('results'), list):
+		out = []
+		for result in data['results']:
+			if not isinstance(result, dict):
+				continue
+			target = result.get('target') or result.get('endpoint') or ''
+			method = result.get('method') or 'POST'
+			for check in result.get('checks') or []:
+				if not isinstance(check, dict) or not check.get('vulnerable'):
+					continue
+				out.append({
+					**check,
+					'target': target,
+					'endpoint': check.get('endpoint') or target,
+					'method': check.get('method') or method,
+				})
+		return out
+
+	# Single finding / NDJSON object.
+	if data.get('vulnerable') is False:
+		return []
+	if data.get('check_type') or data.get('endpoint') or data.get('target'):
+		finding = dict(data)
+		if not finding.get('endpoint'):
+			finding['endpoint'] = finding.get('target') or ''
+		return [finding]
+	return []
+
+
 def parse_smugglex_result(finding):
+	"""Convert one SmuggleX check/finding dict into save_vulnerability kwargs."""
+	if not isinstance(finding, dict):
+		raise TypeError(
+			f'SmuggleX finding must be a dict, got {type(finding).__name__}'
+		)
+
+	endpoint = finding.get('endpoint') or finding.get('target') or ''
+	check_type = finding.get('check_type') or 'unknown'
+	method = finding.get('method') or ''
+	payload = finding.get('payload') or finding.get('payloads') or ''
+	confidence = finding.get('confidence') or ''
+	signals = finding.get('detection_signals') or []
+	diagnostics = finding.get('diagnostics') or []
+
+	desc_lines = [
+		f'Check Type: {check_type}',
+		f'Method: {method}',
+		f'Endpoint: {endpoint}',
+	]
+	if confidence:
+		desc_lines.append(f'Confidence: {confidence}')
+	if signals:
+		desc_lines.append('Signals: ' + ', '.join(str(s) for s in signals))
+	if payload:
+		desc_lines.append(f'Payload: {payload}')
+	if diagnostics:
+		desc_lines.append('Diagnostics: ' + '; '.join(str(d) for d in diagnostics))
+	desc_lines.append(
+		f"Normal: {finding.get('normal_status')} / Attack: {finding.get('attack_status')}"
+	)
+
+	# Vulnerability.extracted_results is ArrayField(CharField) — strings only.
+	extracted = []
+	for item in list(signals) + list(diagnostics):
+		text = str(item).strip()
+		if text:
+			extracted.append(text[:5000])
+	if payload:
+		extracted.append(str(payload)[:5000])
+	if not extracted:
+		extracted = [f'{check_type} @ {endpoint}'[:5000]]
+
 	return {
-		'name': 'HTTP Request Smuggling',
+		'name': f'HTTP Request Smuggling ({check_type})',
 		'type': 'HTTP Request Smuggling',
 		'severity': 3,
-		'description': f"Check Type: {finding.get('check_type')}\nMethod: {finding.get('method')}\nPayloads: {finding.get('payloads')}\nEndpoint: {finding.get('endpoint')}",
+		'description': '\n'.join(desc_lines),
+		'http_url': endpoint,
 		'source': 'Smugglex',
-		'extracted_results': str(finding)
+		'extracted_results': extracted,
 	}
 
 _SECOND_ORDER_SEVERITY: dict = {

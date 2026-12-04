@@ -58,10 +58,10 @@ describe('OsintSection', () => {
     expect(checkbox('EmailFinder')).toBeEnabled();
   });
 
-  it('offers the dork engines the dorking task runs', () => {
+  it('offers the optional dorks_hunter pack', () => {
     const onChange = renderSection();
-    fireEvent.click(screen.getByText('xnldorker'));
-    expect(onChange).toHaveBeenLastCalledWith({ dork_engines: ['xnldorker'] });
+    fireEvent.click(screen.getByText('dorks_hunter'));
+    expect(onChange).toHaveBeenLastCalledWith({ dork_engines: ['dorks_hunter'] });
   });
 
   it('says how many structured custom dorks it keeps', () => {
