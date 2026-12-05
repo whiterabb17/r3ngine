@@ -8,9 +8,16 @@
 
     {% if not performance_context.has_benchmarks %}
     <p style="font-size: 9pt;">
+        {% if performance_context.error_count %}
+        Lighthouse ran against {{ performance_context.error_count }} URL{% if performance_context.error_count != 1 %}s{% endif %}
+        but none produced a usable performance score (runtime errors or timeouts).
+        Failed URLs are omitted from the results table. Probe latency below still
+        reflects httpx timings when available.
+        {% else %}
         No Lighthouse results were stored for this scan. Enable
         <b>Performance Benchmark</b> on the scan engine and re-run asset analysis
         to collect scores. Probe latency below still reflects httpx timings when available.
+        {% endif %}
     </p>
     {% else %}
     <div style="display: flex; flex-wrap: wrap; gap: 4mm; margin-bottom: 6mm;">

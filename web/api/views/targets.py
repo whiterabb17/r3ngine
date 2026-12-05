@@ -745,10 +745,13 @@ class PerformanceBenchmarkViewSet(viewsets.ReadOnlyModelViewSet):
 					'start_scan_date': s.start_scan_date.isoformat() if s.start_scan_date else None,
 					'scan_status': s.scan_status,
 				})
-			if scan_id:
-				scan = ScanHistory.objects.filter(id=scan_id).first()
-			else:
-				scan = scans.first()
+
+		# Resolve the scan even when no Lighthouse rows exist so httpx probe
+		# latency KPIs can still be computed (matches PDF report behavior).
+		if scan_id:
+			scan = ScanHistory.objects.filter(id=scan_id).first()
+		elif scan_ids:
+			scan = ScanHistory.objects.filter(id__in=scan_ids).order_by('-start_scan_date').first()
 
 		if not scan:
 			return Response({

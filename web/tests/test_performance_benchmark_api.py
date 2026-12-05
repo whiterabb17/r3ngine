@@ -8,7 +8,7 @@ from rolepermissions.roles import assign_role
 
 from dashboard.models import Project
 from scanEngine.models import EngineType
-from startScan.models import PerformanceBenchmark, ScanHistory, Subdomain
+from startScan.models import EndPoint, PerformanceBenchmark, ScanHistory, Subdomain
 from targetApp.models import Domain
 
 
@@ -98,6 +98,30 @@ class PerformanceBenchmarkAPITest(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.data['has_benchmarks'])
         self.assertEqual(resp.data['benchmark_count'], 0)
+
+    def test_summary_probe_latency_without_lighthouse_rows(self):
+        """scan_id with httpx timings but no Lighthouse rows still returns probe KPIs."""
+        bare = ScanHistory.objects.create(
+            domain=self.domain,
+            scan_status=2,
+            start_scan_date=timezone.now(),
+            scan_type=self.engine,
+        )
+        EndPoint.objects.create(
+            scan_history=bare,
+            target_domain=self.domain,
+            subdomain=self.sub,
+            http_url='https://probe-only.example.com/',
+            http_status=200,
+            response_time=0.25,
+        )
+        resp = self.client.get('/api/performanceBenchmarks/summary/', {'scan_id': bare.id})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['scan_id'], bare.id)
+        self.assertFalse(resp.data['has_benchmarks'])
+        self.assertEqual(resp.data['benchmark_count'], 0)
+        self.assertEqual(resp.data['probe_latency']['count'], 1)
+        self.assertAlmostEqual(resp.data['probe_latency']['avg_ms'], 250.0)
 
     def test_list_requires_scope(self):
         resp = self.client.get('/api/performanceBenchmarks/')
