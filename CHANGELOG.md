@@ -2,8 +2,13 @@
 
 ### [Unreleased]
 
+#### Added
+
+- **Performance Benchmark tabs (scan + target)**: shared `PerformanceTab` (KPI strip, ApexCharts, paginated results) on Scan Detail and Target Summary, backed by `/api/performanceBenchmarks/` list + `summary` (scoped by `scan_id` / `target_id`).
+
 #### Fixed
 
+- **Performance API scope + summary cost**: require `scan_id` or `target_id` (no unscoped table dump), order null Lighthouse scores last, keep summary light (`table_limit=0`), and aggregate probe latency in Postgres instead of loading every EndPoint into Python.
 - **Auto-filter recurring vuln noise**: `save_vulnerability` now marks Semgrep Missing Integrity / Plaintext Http Link and low-signal testssl `TLS:` findings (BREACH, HSTS, LUCKY13, cipher laundry) as `false_positive` + `is_suppressed` at persist time. Email security SMTP probes are gated to mail-like / MX hosts, and STARTTLS findings require a successful EHLO (no more web-vhost STARTTLS false positives).
 
 ### [v3.8.0] - 2026-11-14

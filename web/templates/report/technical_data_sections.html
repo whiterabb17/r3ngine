@@ -112,6 +112,40 @@
 </div>
 {% endif %}
 
+{% if api_intel %}
+<div class="report-section" style="margin-bottom: 8mm; page-break-inside: avoid;">
+    <h3 style="color: {{ primary_color|default:'#0d6efd' }}; margin-bottom: 2mm; border-bottom: 1px solid #ccc; padding-bottom: 1mm;">API Intelligence</h3>
+    <table style="width: 100%; border-collapse: collapse; font-size: 0.85em; text-align: left;">
+        <thead>
+            <tr style="background-color: #f8f9fa; border-bottom: 2px solid #dee2e6;">
+                <th style="padding: 2mm;">Type</th>
+                <th style="padding: 2mm;">Base URL</th>
+                <th style="padding: 2mm;">Endpoints</th>
+                <th style="padding: 2mm;">Auth</th>
+                <th style="padding: 2mm;">Host</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for profile in api_intel %}
+            <tr style="border-bottom: 1px solid #dee2e6;">
+                <td style="padding: 2mm; text-transform: uppercase;">{{ profile.get_api_type_display|default:profile.api_type }}</td>
+                <td style="padding: 2mm; word-break: break-all;">{{ profile.base_url }}</td>
+                <td style="padding: 2mm;">{{ profile.endpoint_count|default:0 }}</td>
+                <td style="padding: 2mm;">
+                    {% if profile.requires_auth %}
+                        Required{% if profile.auth_scheme %} ({{ profile.auth_scheme }}){% endif %}
+                    {% else %}
+                        Not required
+                    {% endif %}
+                </td>
+                <td style="padding: 2mm;">{{ profile.subdomain.name|default:"-" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
 {% if exposures_data %}
 <div class="report-section" style="margin-bottom: 8mm; page-break-inside: avoid;">
     <h3 style="color: {{ primary_color|default:'#0d6efd' }}; margin-bottom: 2mm; border-bottom: 1px solid #ccc; padding-bottom: 1mm;">Exposures</h3>

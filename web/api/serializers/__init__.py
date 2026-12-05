@@ -62,6 +62,7 @@ from api.serializers.visualise import (
     VisualiseDataSerializer,
 )
 from api.serializers.web_endpoints import (
+    PerformanceBenchmarkSerializer,
     EndPointChangesSerializer, InterestingEndPointSerializer, ParameterEndpointSerializer,
     ParameterSerializer, AuthCandidateSerializer, EndpointSerializer, EndpointOnlyURLsSerializer,
 )

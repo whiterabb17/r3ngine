@@ -303,7 +303,7 @@ def generate_report_task(report_id):
             logger.log_line("[REPORT]", "SKIP", "parameters (include_found_parameters=%s)" % include_found_parameters)
 
         attack_surface_map_image = None
-        if report_template == 'enterprise' and include_attack_surface_map:
+        if report_template in ['enterprise', 'cyber_pro'] and include_attack_surface_map:
             logger.log_line("[REPORT]", "FETCH", "generating attack surface map from Neo4j")
             try:
                 neo4j_manager = Neo4jManager()
@@ -471,7 +471,12 @@ def generate_report_task(report_id):
         api_intel = APIIntelligenceProfile.objects.none()
         if include_api_intelligence:
             logger.log_line("[REPORT]", "FETCH", "loading API intelligence profiles")
-            api_intel = APIIntelligenceProfile.objects.filter(scan_history=scan)
+            api_intel = (
+                APIIntelligenceProfile.objects
+                .filter(scan_history=scan)
+                .select_related('subdomain')
+                .order_by('api_type', 'base_url')
+            )
             logger.log_line("[REPORT]", "FETCH", "API intel profiles: %d" % api_intel.count())
         else:
             logger.log_line("[REPORT]", "SKIP", "API intelligence")
@@ -604,7 +609,8 @@ def generate_report_task(report_id):
             data['company_website'] = report_setting.company_website
             data['show_rengine_banner'] = report_setting.show_rengine_banner
             data['show_footer'] = report_setting.show_footer
-            data['footer_text'] = report_setting.footer_text
+            footer_text = report_setting.footer_text or ''
+            data['footer_text'] = footer_text.replace('{comments}', str(comments or ''))
             data['show_executive_summary'] = report_setting.show_executive_summary
             logger.log_line("[REPORT]", "FETCH", "report settings loaded (company=%s llm=%s)" % (
                 report_setting.company_name, report_setting.enable_llm_report_generation
@@ -612,6 +618,8 @@ def generate_report_task(report_id):
 
             # Replace executive_summary_description with template syntax
             description = report_setting.executive_summary_description or ''
+            comments_text = str(comments or '')
+            had_comments_placeholder = '{comments}' in description
             description = description.replace('{scan_date}', scan.start_scan_date.strftime('%d %B, %Y'))
             description = description.replace('{company_name}', str(report_setting.company_name or ''))
             description = description.replace('{target_name}', str(scan.domain.name or ''))
@@ -623,7 +631,9 @@ def generate_report_task(report_id):
             description = description.replace('{low_count}', str(vulns.filter(severity=1).count()))
             description = description.replace('{info_count}', str(vulns.filter(severity=0).count()))
             description = description.replace('{unknown_count}', str(vulns.filter(severity=-1).count()))
-            description = description.replace('{comments}', str(comments or ''))
+            description = description.replace('{comments}', comments_text)
+            if comments_text and not had_comments_placeholder:
+                description += f"\n\n## Assessment Comments\n\n{comments_text}"
 
             if report_type == 'stress_test' and stress_results.exists():
                 description += f"\n\n**Stress Test Performance Summary:**\n"
@@ -777,10 +787,11 @@ def generate_report_task(report_id):
 
         # Charts
         logger.log_line("[REPORT]", "CHART", "generating subdomain HTTP status chart")
+        # Do not re-import generate_attack_surface_map here — a local import
+        # would make that name UnboundLocalError at the earlier map-build site.
         from reNgine.charts import (
             generate_subdomain_chart_by_http_status,
             generate_vulnerability_chart_by_severity,
-            generate_attack_surface_map,
             generate_stress_latency_chart,
             generate_stress_success_rate_chart,
             generate_stress_latency_distribution_chart,
@@ -864,9 +875,14 @@ def generate_report_task(report_id):
         except ScanReport.DoesNotExist:
             logger.log_line("[REPORT]", "ERROR", "ScanReport id=%s not found, cannot save failed status" % report_id, level="error")
     finally:
-        from django.db import close_old_connections
-        close_old_connections()
-        logger.log_line("[REPORT]", "CLEANUP", "database connections closed for report_id=%s" % report_id)
+        # Only close when running in the daemon thread from create_report.
+        # Closing on the main thread breaks Django TestCase transactions and
+        # hangs TransactionTestCase teardown.
+        import threading
+        if threading.current_thread() is not threading.main_thread():
+            from django.db import close_old_connections
+            close_old_connections()
+            logger.log_line("[REPORT]", "CLEANUP", "database connections closed for report_id=%s" % report_id)
 
 
 def build_target_report_context(

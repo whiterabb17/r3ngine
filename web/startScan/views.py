@@ -1105,13 +1105,36 @@ def delete_leak(request, id):
 
 @has_permission_decorator(PERM_MODIFY_SCAN_REPORT, redirect_url=FOUR_OH_FOUR_URL)
 def create_report(request, id):
-    """Initiate a report generation task."""
-    def _bool(key, default='False'):
-        return request.GET.get(key, default) == 'True'
+    """Initiate a report generation task.
 
-    report_type = request.GET.get('report_type', 'full')
-    report_template = request.GET.get('report_template', 'default')
-    comments = request.GET.get('comments', '')
+    Prefers POST JSON body (comments + flags). Falls back to GET query params
+    for older callers.
+    """
+    import json as _json
+
+    body = {}
+    if request.method == 'POST':
+        try:
+            body = _json.loads(request.body or b'{}')
+            if not isinstance(body, dict):
+                body = {}
+        except (ValueError, TypeError):
+            body = {}
+
+    def _get(key, default=''):
+        if key in body:
+            return body.get(key, default)
+        return request.GET.get(key, default)
+
+    def _bool(key, default='False'):
+        raw = _get(key, default)
+        if isinstance(raw, bool):
+            return raw
+        return str(raw) == 'True'
+
+    report_type = _get('report_type', 'full') or 'full'
+    report_template = _get('report_template', 'default') or 'default'
+    comments = _get('comments', '') or ''
 
     scan = get_object_or_404(ScanHistory, id=id)
 

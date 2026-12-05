@@ -1,6 +1,6 @@
 """Tests for Lighthouse performance benchmarking parser and report context."""
 
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from django.utils import timezone
 from unittest.mock import patch
 
@@ -77,8 +77,9 @@ class RunLighthouseCancelTest(TestCase):
         self.assertGreaterEqual(kwargs.get('timeout'), 60)
 
 
-class PerformanceReportContextTest(TransactionTestCase):
+class PerformanceReportContextTest(TestCase):
     def setUp(self):
+        import uuid
         from scanEngine.models import EngineType, OpSec, Proxy
         from targetApp.models import Domain as TargetDomain
         from dashboard.models import Project
@@ -90,15 +91,16 @@ class PerformanceReportContextTest(TransactionTestCase):
 
         OpSec.objects.get_or_create(id=1)
         Proxy.objects.get_or_create(id=1)
+        suffix = uuid.uuid4().hex[:8]
         self.project = Project.objects.create(
-            name='perf-rpt-proj',
-            slug='perf-rpt-proj',
+            name=f'perf-rpt-proj-{suffix}',
+            slug=f'perf-rpt-proj-{suffix}',
             insert_date=timezone.now(),
         )
         self.domain = TargetDomain.objects.create(
-            name='perf.example.com', project=self.project, insert_date=timezone.now()
+            name=f'perf-{suffix}.example.com', project=self.project, insert_date=timezone.now()
         )
-        self.engine = EngineType.objects.create(engine_name='Perf Engine')
+        self.engine = EngineType.objects.create(engine_name=f'Perf Engine {suffix}')
         self.scan = ScanHistory.objects.create(
             domain=self.domain,
             scan_status=2,
@@ -106,10 +108,10 @@ class PerformanceReportContextTest(TransactionTestCase):
             scan_type=self.engine,
         )
         self.sub = Subdomain.objects.create(
-            name='perf.example.com',
+            name=self.domain.name,
             scan_history=self.scan,
             target_domain=self.domain,
-            http_url='https://perf.example.com/',
+            http_url=f'https://{self.domain.name}/',
             http_status=200,
             response_time=0.25,
         )
@@ -117,7 +119,7 @@ class PerformanceReportContextTest(TransactionTestCase):
             scan_history=self.scan,
             target_domain=self.domain,
             subdomain=self.sub,
-            http_url='https://perf.example.com/',
+            http_url=f'https://{self.domain.name}/',
             http_status=200,
             response_time=0.4,
             is_default=True,
@@ -136,19 +138,103 @@ class PerformanceReportContextTest(TransactionTestCase):
         )
 
     def test_build_performance_context(self):
+        fail_url = f'https://fail.{self.domain.name}/'
+        PerformanceBenchmark.objects.create(
+            scan_history=self.scan,
+            subdomain=self.sub,
+            http_url=fail_url,
+            error='Lighthouse exit=1: Runtime error',
+        )
         ctx = build_performance_context(self.scan)
         self.assertTrue(ctx['has_benchmarks'])
+        self.assertEqual(ctx['benchmark_count'], 2)
         self.assertEqual(ctx['success_count'], 1)
+        self.assertEqual(ctx['error_count'], 1)
         self.assertEqual(ctx['avg_performance_score'], 87.0)
         self.assertEqual(ctx['avg_lcp_ms'], 2400.0)
         self.assertEqual(ctx['probe_latency']['count'], 1)
         self.assertAlmostEqual(ctx['probe_latency']['avg_ms'], 400.0)
         self.assertEqual(len(ctx['rows']), 1)
+        self.assertEqual(ctx['total_rows'], 1)
+        self.assertEqual(ctx['rows'][0]['http_url'], self.endpoint.http_url)
+        self.assertNotIn(fail_url, [r['http_url'] for r in ctx['rows']])
+
+
+class PerformanceReportPdfTest(TestCase):
+    """PDF section tests — generate_report_task skips connection close on main thread."""
+
+    def setUp(self):
+        import uuid
+        from scanEngine.models import EngineType, OpSec, Proxy
+        from targetApp.models import Domain as TargetDomain
+        from dashboard.models import Project
+        from tests.chart_stubs import patch_chart_render
+
+        patcher = patch_chart_render()
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        OpSec.objects.get_or_create(id=1)
+        Proxy.objects.get_or_create(id=1)
+        suffix = uuid.uuid4().hex[:8]
+        self.project = Project.objects.create(
+            name=f'perf-pdf-proj-{suffix}',
+            slug=f'perf-pdf-proj-{suffix}',
+            insert_date=timezone.now(),
+        )
+        self.domain = TargetDomain.objects.create(
+            name=f'perf-pdf-{suffix}.example.com',
+            project=self.project,
+            insert_date=timezone.now(),
+        )
+        self.engine = EngineType.objects.create(engine_name=f'Perf PDF Engine {suffix}')
+        self.scan = ScanHistory.objects.create(
+            domain=self.domain,
+            scan_status=2,
+            start_scan_date=timezone.now(),
+            scan_type=self.engine,
+        )
+        self.sub = Subdomain.objects.create(
+            name=self.domain.name,
+            scan_history=self.scan,
+            target_domain=self.domain,
+            http_url=f'https://{self.domain.name}/',
+            http_status=200,
+            response_time=0.25,
+        )
+        self.endpoint = EndPoint.objects.create(
+            scan_history=self.scan,
+            target_domain=self.domain,
+            subdomain=self.sub,
+            http_url=f'https://{self.domain.name}/',
+            http_status=200,
+            response_time=0.4,
+            is_default=True,
+        )
+        parsed = parse_lighthouse_json(SAMPLE_LIGHTHOUSE)
+        PerformanceBenchmark.objects.create(
+            scan_history=self.scan,
+            subdomain=self.sub,
+            endpoint=self.endpoint,
+            http_url=self.endpoint.http_url,
+            **{k: parsed[k] for k in (
+                'performance_score', 'accessibility_score', 'best_practices_score',
+                'seo_score', 'fcp_ms', 'lcp_ms', 'tbt_ms', 'cls',
+                'speed_index_ms', 'tti_ms', 'ttfb_ms', 'raw_json', 'error',
+            )},
+        )
 
     @patch('reNgine.tasks.report.HTML')
     @patch('reNgine.tasks.report.CSS')
     def test_report_includes_performance_section_when_flag_set(self, mock_css, mock_html):
         mock_html.return_value.write_pdf.return_value = b'%PDF'
+        fail_url = f'https://fail.{self.domain.name}/'
+        PerformanceBenchmark.objects.create(
+            scan_history=self.scan,
+            subdomain=self.sub,
+            http_url=fail_url,
+            error='Lighthouse exit=1: Runtime error',
+        )
         report = ScanReport.objects.create(
             scan_history=self.scan,
             report_type='full',
@@ -161,6 +247,9 @@ class PerformanceReportContextTest(TransactionTestCase):
         rendered = mock_html.call_args[1]['string']
         self.assertIn('Performance Benchmarking', rendered)
         self.assertIn('Lighthouse Results', rendered)
+        self.assertIn(self.endpoint.http_url, rendered)
+        self.assertNotIn(fail_url, rendered)
+        self.assertNotIn('Lighthouse exit=1', rendered)
 
     @patch('reNgine.tasks.report.HTML')
     @patch('reNgine.tasks.report.CSS')

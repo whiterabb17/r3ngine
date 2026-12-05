@@ -115,6 +115,7 @@ router.register(r'hardwareProfiles', HardwareProfileViewSet, basename='hardware-
 router.register(r'scanProfiles', ScanProfileViewSet, basename='scan-profiles')
 
 router.register(r'screenshots', ScreenshotViewSet, basename='screenshots')
+router.register(r'performanceBenchmarks', PerformanceBenchmarkViewSet, basename='performance-benchmarks')
 router.register(r'osintStaging', OsintStagingViewSet, basename='osint-staging')
 router.register(r'scheduledScans', ScheduledScanViewSet, basename='scheduled-scans')
 router.register(r'subscans', SubScanViewSet, basename='subscans')
