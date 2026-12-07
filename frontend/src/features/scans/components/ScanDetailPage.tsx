@@ -89,7 +89,8 @@ import {
   Square,
   RefreshCw,
   GitBranch,
-  Brain
+  Brain,
+  Gauge
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useScanSummary, useActivityLogs, useScanLogs, useFetchWhois, useStopScan, useStopSubScan, useRetryScanTask, useRetryScanTier, useResumeScan } from '../api';
@@ -115,6 +116,7 @@ import { SecretLeaksTab } from './SecretLeaksTab';
 import { AttackSurfaceTab } from './AttackSurfaceTab';
 import VisualizationTab from './VisualizationTab';
 import { ScreenshotsTab } from './ScreenshotsTab';
+import { PerformanceTab } from './PerformanceTab';
 import { ScanReportModal } from './ScanReportModal';
 import { StartScanModal } from './StartScanModal';
 import { OsintTab } from './OsintTab';
@@ -1880,6 +1882,7 @@ export const ScanDetailPage = () => {
     { label: 'SUBDOMAINS', icon: Globe },
     { label: 'BUCKETS', icon: Database, show: data.buckets_count > 0 },
     { label: 'SCREENSHOTS', icon: Camera, show: data.scan_info.tasks?.includes('screenshot') },
+    { label: 'PERFORMANCE', icon: Gauge, show: data.scan_info.tasks?.includes('performance_benchmark') },
     { label: 'DIRECTORIES', icon: Folder, show: data.scan_info.tasks?.includes('dir_file_fuzz') },
     { label: 'URLS', icon: LinkIcon },
     { label: 'PARAMETERS', icon: Search },
@@ -2762,6 +2765,7 @@ export const ScanDetailPage = () => {
                 )}
                 {tabs[activeTab]?.label === 'BUCKETS' && renderBuckets()}
                 {tabs[activeTab]?.label === 'SCREENSHOTS' && <ScreenshotsTab projectSlug={projectSlug} scanId={parseInt(scanId)} />}
+                {tabs[activeTab]?.label === 'PERFORMANCE' && <PerformanceTab projectSlug={projectSlug} scanId={parseInt(scanId)} />}
                 {tabs[activeTab]?.label === 'OSINT' && renderOSINT()}
                 {tabs[activeTab]?.label === 'LEAKS' && renderLeaks()}
                 {tabs[activeTab]?.label === 'ATTACK SURFACE' && renderAttackSurface()}
@@ -2779,7 +2783,7 @@ export const ScanDetailPage = () => {
                   />
                 )}
 
-                {!['HOME', 'SUBDOMAINS', 'DIRECTORIES', 'URLS', 'PARAMETERS', 'VULNERABILITIES', 'EXPOSURES', 'BUCKETS', 'SCREENSHOTS', 'OSINT', 'LEAKS', 'EXPLOITS', 'RECON NOTES', 'ATTACK SURFACE', 'VISUALIZATION', 'ATTACK PATHS'].includes(tabs[activeTab]?.label) && !tabs[activeTab]?.isPlugin && (
+                {!['HOME', 'SUBDOMAINS', 'DIRECTORIES', 'URLS', 'PARAMETERS', 'VULNERABILITIES', 'EXPOSURES', 'BUCKETS', 'SCREENSHOTS', 'PERFORMANCE', 'OSINT', 'LEAKS', 'EXPLOITS', 'RECON NOTES', 'ATTACK SURFACE', 'VISUALIZATION', 'ATTACK PATHS'].includes(tabs[activeTab]?.label) && !tabs[activeTab]?.isPlugin && (
                   <Box sx={{ p: 4, textAlign: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: 2 }}>
                     <Typography sx={{ color: 'text.disabled', fontFamily: 'Orbitron', fontSize: '0.8rem' }}>MODULE STAGING AREA: {tabs[activeTab]?.label}</Typography>
                     <Typography sx={{ color: 'text.disabled', fontSize: '0.65rem', mt: 1 }}>SYNCHRONIZING DATA FROM LEGACY INTERFACE...</Typography>

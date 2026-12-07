@@ -47,8 +47,12 @@ export interface OsintConfig {
    * from the YAML. The form has no editor for them and writes them back unchanged.
    */
   custom_dork_rules: Record<string, unknown>[];
-  /** Extra dork runners on top of GoFuzz: dorks_hunter, xnldorker. */
+  /** Legacy extra runners (dorks_hunter); xnldorker is absorbed by dork_engine. */
   dork_engines: string[];
+  /** Custom dork engine settings (free SearXNG+xnldorker cascade by default). */
+  dork_engine_enabled: boolean;
+  dork_engine_max_queries: number;
+  dork_engine_free_cascade: boolean;
   /** Maximum documents the metainfo lookup inspects. */
   documents_limit: number;
   /** EmailFinder, part of the `emails` lookup. */
@@ -307,6 +311,30 @@ export interface DalfoxConfig {
   threads: number;
 }
 
+/** `vulnerability_scan.loxs` — SCAN & REMEDIATE (no exploit payloads in DB). */
+export interface LoxsPayloadPaths {
+  lfi: string;
+  or: string;
+  sqli: string;
+  xss: string;
+}
+
+export interface LoxsConfig {
+  scan_lfi: boolean;
+  scan_or: boolean;
+  scan_sqli: boolean;
+  scan_xss: boolean;
+  scan_crlf: boolean;
+  threads: number;
+  /** XSS alert wait (seconds). */
+  timeout: number;
+  /** Time-based SQLi delay threshold (seconds). */
+  sqli_threshold: number;
+  cookie: string;
+  lfi_success_criteria: string;
+  payloads: LoxsPayloadPaths;
+}
+
 /** `vulnerability_scan.s3scanner`. */
 export interface S3ScannerConfig {
   /** 0: the engine-wide threads. */
@@ -360,6 +388,7 @@ export const DEFAULT_ACUNETIX_CONFIG: AcunetixConfig = {
 export interface VulnerabilityScanConfig {
   run_nuclei: boolean;
   run_dalfox: boolean;
+  run_loxs: boolean;
   run_crlfuzz: boolean;
   run_s3scanner: boolean;
   run_acunetix: boolean;
@@ -376,6 +405,18 @@ export interface VulnerabilityScanConfig {
   run_php2shell: boolean;
   /** vulnerability_scan.node_scanner.run_node2shell */
   run_node2shell: boolean;
+  /** vulnerability_scan.django_scanner.run_django4shell */
+  run_django4shell: boolean;
+  /** vulnerability_scan.log4shell_scanner.run_log4shell */
+  run_log4shell: boolean;
+  /** vulnerability_scan.spring_scanner.run_spring4shell */
+  run_spring4shell: boolean;
+  /** vulnerability_scan.text_scanner.run_text4shell */
+  run_text4shell: boolean;
+  /** vulnerability_scan.java_scanner.run_java4shell */
+  run_java4shell: boolean;
+  /** vulnerability_scan.shellshock_scanner.run_shellshock */
+  run_shellshock: boolean;
   /** Dedup, OpenAPI extraction and GraphQL dispatch after the Tier 6 tools. */
   run_post_scan_processing: boolean;
   /** Nuclei `-c`; a missing key falls back to the engine-wide threads. */
@@ -392,6 +433,7 @@ export interface VulnerabilityScanConfig {
   acunetix?: AcunetixConfig;
   nuclei: NucleiConfig;
   dalfox: DalfoxConfig;
+  loxs: LoxsConfig;
   s3scanner: S3ScannerConfig;
   cpanel_scanner: CpanelScannerConfig;
   vigolium: VigoliumVulnConfig;
@@ -478,6 +520,21 @@ export const DEFAULT_DALFOX_CONFIG: DalfoxConfig = {
   scan_timeout: 300, blind_xss_server: '', user_agent: '', timeout: 0, delay: 0, threads: 0,
 };
 
+/** What loxs_scan uses for a missing key. */
+export const DEFAULT_LOXS_CONFIG: LoxsConfig = {
+  scan_lfi: false,
+  scan_or: false,
+  scan_sqli: false,
+  scan_xss: false,
+  scan_crlf: false,
+  threads: 5,
+  timeout: 0.5,
+  sqli_threshold: 10,
+  cookie: '',
+  lfi_success_criteria: 'root:x:0:',
+  payloads: { lfi: '', or: '', sqli: '', xss: '' },
+};
+
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   global: DEFAULT_GLOBAL,
   subdomain_discovery: {
@@ -502,6 +559,9 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
       custom_dorks: [],
       custom_dork_rules: [],
       dork_engines: [],
+      dork_engine_enabled: true,
+      dork_engine_max_queries: 120,
+      dork_engine_free_cascade: true,
       documents_limit: 50,
       emailfinder: true,
       whatbreach: true,
@@ -594,10 +654,12 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   vulnerability_scan: {
     enabled: true,
     config: {
-      run_nuclei: true, run_dalfox: false, run_crlfuzz: false, run_s3scanner: true,
+      run_nuclei: true, run_dalfox: false, run_loxs: false, run_crlfuzz: false, run_s3scanner: true,
       run_acunetix: true, run_wpscan: true, run_wptaint_scan: true, run_smugglex: true,
       run_second_order: true, run_nuclei_dast: true, run_vigolium: true,
       run_semgrep: true, run_react2shell: true, run_php2shell: true, run_node2shell: true,
+      run_django4shell: true, run_log4shell: true, run_spring4shell: true,
+      run_text4shell: true, run_java4shell: true, run_shellshock: true,
       run_post_scan_processing: true,
       concurrency: 50, rate_limit: 150, retries: 1,
       intensity: 'normal', fetch_gpt_report: true, enable_http_crawl: true,
@@ -609,6 +671,7 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
         max_templates_per_batch: 100,
       },
       dalfox: DEFAULT_DALFOX_CONFIG,
+      loxs: DEFAULT_LOXS_CONFIG,
       s3scanner: { threads: 0, providers: [...S3SCANNER_DEFAULT_PROVIDERS] },
       cpanel_scanner: { run_cpanel2shell: true, cpanel_user_wordlist: CPANEL_DEFAULT_USER_WORDLIST, proxy_type: 'rotating' },
       vigolium: { strategy: 'balanced', concurrency: 50, rate_limit: 100, timeout: '300s', run_phase_a: true, run_phase_b: true, scope_origin: 'balanced', skip_spidering: false },

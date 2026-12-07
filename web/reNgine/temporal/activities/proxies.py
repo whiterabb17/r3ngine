@@ -96,9 +96,14 @@ def check_target_blocking_activity(ctx: dict) -> bool:
 
     urls = get_http_urls(is_alive=False, ignore_files=True, ctx=ctx) or []
     if not urls:
+        from reNgine.common_func import resolve_target_http_url
         scan = ScanHistory.objects.filter(pk=scan_id).first()
         if scan and scan.domain:
-            urls = [f'https://{scan.domain.name}']
+            urls = [
+                resolve_target_http_url(
+                    scan.domain.name, ctx=ctx, scan_id=scan_id,
+                ) or f'https://{scan.domain.name}'
+            ]
     if not urls:
         activity.logger.warning(
             "[BANPROBE] scan_id=%s no endpoints to sample — assuming blocked so "

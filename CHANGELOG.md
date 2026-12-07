@@ -1,8 +1,39 @@
 # Changelog
 
+### [Unreleased]
+
+#### Added
+
+- **Performance Benchmark tabs (scan + target)**: shared `PerformanceTab` (KPI strip, ApexCharts, paginated results) on Scan Detail and Target Summary, backed by `/api/performanceBenchmarks/` list + `summary` (scoped by `scan_id` / `target_id`).
+
+#### Fixed
+
+- **Performance API scope + summary cost**: require `scan_id` or `target_id` (no unscoped table dump), order null Lighthouse scores last, keep summary light (`table_limit=0`), and aggregate probe latency in Postgres instead of loading every EndPoint into Python.
+- **Auto-filter recurring vuln noise**: `save_vulnerability` now marks Semgrep Missing Integrity / Plaintext Http Link and low-signal testssl `TLS:` findings (BREACH, HSTS, LUCKY13, cipher laundry) as `false_positive` + `is_suppressed` at persist time. Email security SMTP probes are gated to mail-like / MX hosts, and STARTTLS findings require a successful EHLO (no more web-vhost STARTTLS false positives).
+
 ### [v3.8.0] - 2026-11-14
 
 #### Added
+
+- **Shell-family Stage-2 scanners (Django4Shell + *4shell)**:
+  - Unauthenticated **Django4Shell** heuristics for CVE-2026-124827 (version/tech/admin signals only — no RasterField write probes).
+  - Dedicated focused-Nuclei activities for **Log4Shell**, **Spring4Shell**, **Text4Shell**, and **Shellshock**; passive **Java4Shell** fingerprint + Basic-auth reachability (never sends the crash trigger).
+  - Wired like php/node2shell: Temporal activities on the python orchestrator, `NucleiPlannerWorkflow` Stage 2, `task_plan` timeline rows, engine YAML nested toggles + Vulnerability section checkboxes (on by default).
+  - Requires a Temporal **python orchestrator** restart so the new activities register.
+
+- **loxs (Tier-6 SCAN & REMEDIATE)**: coffinxp/loxs wired for all five modes (SQLi / XSS / LFI / Open Redirect / CRLF) with Temporal activity, engine UI toggles, Docker `ensure_loxs_runtime.sh`, and parsers that persist vulnerable status + hardening guidance only (no exploit payloads). Cookie redaction, URL value normalization, timing baselines, and mode misconfig soft-fail included.
+
+- **Typed-target Start Scan (`target_router`)**: non-domain targets (IP/CIDR/URL/org) route through `RoutedScanWorkflow` with correct finalize/resume; `target_type` persisted on create; domains stay on `MasterScanWorkflow`. Includes `targetApp` backfill migration `0012` for IP/CIDR rows.
+
+- **Custom dork engine (replaces GooFuzz)**:
+  - First-party `reNgine.osint.dork_engine` with QueryCompiler, adaptive scheduler (backoff, key rotation, per-provider / per-xnldorker-engine circuit breakers), and enriched `Dork` rows (`query`, `provider`, `title`, `snippet`, `category`, `found_at` — `startScan` migration `0075`).
+  - **Free cascade by default** (no paid signup): optional self-hosted SearXNG (`COMPOSE_PROFILES=...,searxng`, `SEARXNG_URL`) then xnldorker multi-engine (DuckDuckGo/Bing/Startpage/Yahoo) with pool proxies passed via `-rp`. Scans soft-fail dorking if every provider circuits open; OSINT tier continues.
+  - Optional paid upgrades via API vault: Serper, SerpApi, Brave Search (+ legacy Google CSE key/cx) — `dashboard` migration `0025`. Tried before free sources when keys exist.
+  - Engine YAML `osint.dork_engine` (budget `max_queries_per_scan`, consolidate, cache TTL). UI: Start Scan “Custom search dorks” + engine OSINT dork-engine controls; GooFuzz removed from `internal_tools.sh` / fixtures.
+  - **SearXNG compose profile**: `docker/searxng/settings.yml` (JSON API + `contact_url`) and `limiter.toml`; JSON healthcheck with XFF headers; `make up-searxng` / `make stop-searxng` (and `make.bat` equivalents). Tor-only / CSE / Wikidata engines removed via `use_default_settings.engines.remove`.
+  - **Runtime ensure**: `docker/scripts/ensure_dork_engine_runtime.sh` on web + temporal-python-orchestrator entrypoints defaults empty `SEARXNG_URL`, probes SearXNG, and installs/verifies Playwright Chromium for the xnldorker uv tool env (also baked in the web Dockerfile after `uv tool install xnldorker`).
+  - **Fixture data tests**: recorded Serper/SerpApi/Brave/CSE/SearXNG/xnldorker payloads under `web/tests/data/dork_engine/` covering parse → scheduler failover → enriched `Dork` persistence (+ optional `@tag('integration')` SearXNG smoke).
+  - Enable SearXNG with `COMPOSE_PROFILES=...,searxng` and `SEARXNG_URL=http://searxng:8080`; run `make migrate` for `0075` / `0025`. No GooFuzz binary required.
 
 - **Assessment Copilot (local pentest LLM)**:
   - Compose profile `copilot` with `assessment-copilot` sidecar (sibling repo `r3ngine-copilot`); inference reuses shared Hub `ollama` (`r3ngine-ollama`). Chat/proposal paths stay separate from AI Hub enrichment (`LLMConfig`).
@@ -17,6 +48,12 @@
   - **Copilot v2 MSF + Trace**: allowlisted `msf_module` proposals; recommend vs gated `MsfAuxWorkflow` (MSFRPC console-only); FAB Trace tab; plugin deep-link `Open in Metasploit`.
   - MSF hardening: project-scoped vuln RHOSTS checks, execution claim (no duplicate RPC on retry), Temporal `maximum_attempts=1` + `MsfAuxMarkFailedActivity` on timeout, abort cancels workflow and polls console, option values reject control characters, recommend mode requires `vulnerability_id`.
 
+- **Exploit source slide panel**: EXPLOITS-tab payload clicks open an in-app drawer (theme-token styled) fed by UC scrape, preferring the Vulners search/id API for vulners.com so Cloudflare Turnstile waits stay under the gunicorn timeout.
+
+- **Clear accepted-risk control**: scan-detail vulns can hard-delete `accepted_risk` findings via a project-scoped API + ConfirmDialog.
+
+- **Cached attack-path remediation on scan reports**: LLM remediation is stored on `ImpactAssessment` with a chain fingerprint so regenerating the same cyber_pro PDF skips redundant model calls; WeasyPrint conclusion anchors and related template field mismatches fixed.
+
 - **Nuclei hang watchdog (go-executor + tag retry)**:
   - Go-executor stall detector for nuclei: kills the process group after `NUCLEI_STALL_TIMEOUT_SECONDS` (default 900) with no progress (idle lines or stuck `-stats`).
   - Watches the scan `results_dir` for nuclei `-hang-monitor` dumps (`*-stacktrace-*.dump`, `crash-resume-file-*.dump`), kills on appearance, snips dump into stderr, and re-checks dumps after process exit so self-exits are not missed.
@@ -28,7 +65,22 @@
 
 #### Fixed
 
+- **xnldorker free-cascade silent empties**: pipe the dork on stdin (xnldorker ignores `-i` when stdin is not a TTY), treat non-zero exits with no hits as provider failures, require the binary in `available()`, and ensure the tool’s Playwright Chromium exists at entrypoint / image build so orchestrator scrapes do not exit 0 with zero URLs.
+- **SearXNG botdetection noise on internal calls**: healthcheck, entrypoint probe, and `SearxngProvider` send `X-Real-IP` / `X-Forwarded-For` so Docker service-to-service JSON queries do not spam missing-header errors.
 - **Hung nuclei tag batches no longer sit for hours**: processes that heartbeat but make no progress (0% CPU / empty stdout / hang-monitor dumps) are killed and retried instead of consuming the Tier 6 stage budget until soft cancel.
+- **Alive HTTP scheme for tool targets**: `resolve_target_http_url` prefers preferred_http / alive HTTPS / alive HTTP evidence over stale `https://` stored URLs; Nuclei, Acunetix, CPDE, SmuggleX, and singular/subscan retries all honor it so HTTP-only hosts are not forced onto HTTPS.
+- **SmuggleX 0.4 JSON envelope + proxy restrict**: load the full results document (not NDJSON lines) so diagnostic strings no longer crash saves; `extracted_results` stored as string lists for ArrayField; only HTTP CONNECT proxies are passed to SmuggleX.
+- **Focused Nuclei shell scans use the full proxy list**: Shellshock and other shell-family Nuclei passes align with `nuclei_scan` list-file + dead-proxy retry instead of a single random proxy.
+- **Vigolium URL resolution is scan-scoped**: pass scan scope into endpoint lookups so apex HTTP-only scheme evidence stays tied to the current scan.
+- **Freeze scan elapsed time on stop/pause**: history no longer ticks forever after completion; completed and paused scans freeze at `stop_scan_date`, with pause/resume stamping that field.
+- **betterleaks help-text ingest**: use filesystem JSON reports so CLI `--help` output is never stored as `SecretLeak` rows.
+- **porch-pirate / SwaggerSpy OSINT**: route Postman tools through `run_command` proxy wrapping (not bare `proxychains4 -q` → dead `127.0.0.1:9050`); soft-fail empty JSON bodies so OSINT dumps stay alive (durable patches on image build, entrypoint, and compose bind mounts).
+- **msftrecon Connection refused / `args` NameError**: stop bare proxychains4 against dead Tor SOCKS; patch `get_domains` to use `self.json` so Microsoft recon can complete.
+- **misconfig-mapper OpSec headers**: use `-headers` with `;;`-separated values instead of invalid `-H` so random UA / WAF bypass no longer abort the tool.
+- **Tool inventory / wordlist seeding / MSF aux race**: detect Python clone scripts as present, demote unused/plugin tools from the required gate, harden entrypoint wordlist fetches (size-check + SecLists fallback), and refuse late MSF success/fail writes after timeout reconciliation.
+- **\*2shell scanners on shared volume**: seed Assetnote scanners onto `github_repos` at worker start so the volume overlay does not hide image-baked `/usr/src/github` clones.
+- **WPScan refresh failures logged**: `refresh_from_db` errors before version-guidance stamping are logged instead of swallowed (CI silent-except guard).
+- **Copilot index CVE enrich failures logged**: best-effort indexing keeps going while broad silent excepts are no longer silent.
 
 ### [v3.7.9] - 2026-10-09
 

@@ -110,17 +110,22 @@ describe('scan report requests', () => {
 
   it('starts a report with the given options', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ status: true, report_id: 9 }));
-    const params = new URLSearchParams({ report_type: 'full', download: 'False' });
+    const params = { report_type: 'full', download: 'False', comments: 'note' };
     await expect(createScanReport(5, params)).resolves.toEqual({ status: true, report_id: 9 });
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/scan/create_report/5?report_type=full&download=False',
-      { credentials: 'include' },
-    );
+    expect(fetchMock).toHaveBeenCalledWith('/scan/create_report/5', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': '',
+      },
+      credentials: 'include',
+      body: JSON.stringify(params),
+    });
   });
 
   it('rejects when the report cannot be started', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}, false));
-    await expect(createScanReport(5, new URLSearchParams())).rejects.toThrow(
+    await expect(createScanReport(5, {})).rejects.toThrow(
       'Failed to initiate report',
     );
   });

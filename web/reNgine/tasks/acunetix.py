@@ -90,7 +90,13 @@ def _build_vuln_detail_url(base_url: str, scan_id: str, session_id: str, vuln_id
 	return f"{base_url}/api/v1/vulnerabilities/{vuln_id}"
 
 
-def _normalize_acunetix_target_url(target_url: str, target_name: str) -> str:
+def _normalize_acunetix_target_url(
+		target_url: str,
+		target_name: str,
+		*,
+		subdomain=None,
+		scan_id=None,
+		ctx=None) -> str:
 	normalized_url = (target_url or '').strip()
 	if normalized_url and validators.url(normalized_url):
 		parsed_host = urlparse(normalized_url).hostname
@@ -99,11 +105,31 @@ def _normalize_acunetix_target_url(target_url: str, target_name: str) -> str:
 		logger.warning(
 			"Ignoring mismatched Acunetix target URL '%s' for target '%s'. Falling back to the subdomain name.", normalized_url, target_name
 		)
-	return f"https://{target_name}".rstrip('/')
+	return (
+		resolve_target_http_url(
+			target_name,
+			subdomain=subdomain,
+			scan_id=scan_id,
+			ctx=ctx,
+		) or f"https://{target_name}"
+	).rstrip('/')
 
 
-def _find_acunetix_target(targets_data: dict, target_name: str, target_url: str):
-	normalized_url = _normalize_acunetix_target_url(target_url, target_name)
+def _find_acunetix_target(
+		targets_data: dict,
+		target_name: str,
+		target_url: str,
+		*,
+		subdomain=None,
+		scan_id=None,
+		ctx=None):
+	normalized_url = _normalize_acunetix_target_url(
+		target_url,
+		target_name,
+		subdomain=subdomain,
+		scan_id=scan_id,
+		ctx=ctx,
+	)
 	normalized_host = urlparse(normalized_url).hostname or target_name
 	for target in targets_data.get('targets', []):
 		address = str(target.get('address', '')).rstrip('/')
@@ -194,13 +220,23 @@ def _create_or_reuse_acunetix_target(
 		timeout: int,
 		target_name: str,
 		target_url: str,
-		known_targets: dict | None = None):
+		known_targets: dict | None = None,
+		*,
+		subdomain=None,
+		scan_id=None,
+		ctx=None):
 	"""Return the target_id for `target_name`, creating the AWVS target when missing.
 
 	`known_targets` (from _list_acunetix_targets) replaces the per-call lookup and is
 	updated with every target created, so a long submission pass reads the list once.
 	"""
-	normalized_url = _normalize_acunetix_target_url(target_url, target_name)
+	normalized_url = _normalize_acunetix_target_url(
+		target_url,
+		target_name,
+		subdomain=subdomain,
+		scan_id=scan_id,
+		ctx=ctx,
+	)
 	if known_targets is not None:
 		existing_id = known_targets.get(_acunetix_target_host(normalized_url))
 		if existing_id:
@@ -214,7 +250,14 @@ def _create_or_reuse_acunetix_target(
 		)
 		if targets_resp.status_code == 200:
 			targets_data = targets_resp.json()
-			existing_target = _find_acunetix_target(targets_data, target_name, target_url)
+			existing_target = _find_acunetix_target(
+				targets_data,
+				target_name,
+				target_url,
+				subdomain=subdomain,
+				scan_id=scan_id,
+				ctx=ctx,
+			)
 			if existing_target:
 				return existing_target.get('target_id')
 
@@ -250,7 +293,14 @@ def _create_or_reuse_acunetix_target(
 		timeout=timeout,
 	)
 	if refetched_targets_resp.status_code == 200:
-		refetched_target = _find_acunetix_target(refetched_targets_resp.json(), target_name, target_url)
+		refetched_target = _find_acunetix_target(
+			refetched_targets_resp.json(),
+			target_name,
+			target_url,
+			subdomain=subdomain,
+			scan_id=scan_id,
+			ctx=ctx,
+		)
 		if refetched_target:
 			return refetched_target.get('target_id')
 	return None
@@ -397,7 +447,17 @@ def acunetix_scan(
 		subdomain_http_url = subdomain.http_url or subdomain_http_url
 
 	target_name = subdomain_name or domain.name
-	target_url = subdomain_http_url or f"https://{target_name}"
+	target_url = resolve_target_http_url(
+		target_name,
+		preferred_url=subdomain_http_url,
+		subdomain=subdomain,
+		ctx={
+			'scan_history_id': scan_history_id,
+			'subdomain_id': subdomain_id,
+			'subdomain_name': subdomain_name,
+			'subdomain_http_url': subdomain_http_url,
+		},
+	) or f"https://{target_name}"
 
 	# Show the exact host on this task's timeline entry — one activity row is
 	# created per Acunetix target, and they are otherwise indistinguishable.
@@ -428,6 +488,14 @@ def acunetix_scan(
 			timeout=settings.ACUNETIX_REQUEST_TIMEOUT,
 			target_name=target_name,
 			target_url=target_url,
+			subdomain=subdomain,
+			scan_id=scan_history_id,
+			ctx={
+				'scan_history_id': scan_history_id,
+				'subdomain_id': subdomain_id,
+				'subdomain_name': subdomain_name,
+				'subdomain_http_url': subdomain_http_url,
+			},
 		)
 		if not target_id:
 			return _fail(self, f"Could not create or locate Acunetix target for {target_name}")
@@ -783,7 +851,8 @@ def _submit_acunetix_host(
 		start_scan_on_submit: bool,
 		scan_history_id,
 		known_targets: dict | None = None,
-		defer_scan_reason: str | None = None) -> bool:
+		defer_scan_reason: str | None = None,
+		subdomain=None) -> bool:
 	"""Submit one host and write its timeline row. Never raises.
 
 	Every host is independent: a timeout on the AWVS call, a failed scan start
@@ -803,6 +872,9 @@ def _submit_acunetix_host(
 			target_name=host,
 			target_url=target_url,
 			known_targets=known_targets,
+			subdomain=subdomain,
+			scan_id=scan_history_id,
+			ctx={'scan_history_id': scan_history_id, 'subdomain_name': host},
 		)
 		if not target_id:
 			_record_submission(
@@ -962,7 +1034,13 @@ def acunetix_submit_live_subdomains(
 				return_code=0,
 			)
 		else:
-			pending.append((host, subdomain.http_url or f"https://{host}"))
+			pending.append((
+				host,
+				resolve_target_http_url(
+					host, subdomain=subdomain, scan_id=scan_history_id,
+				) or f"https://{host}",
+				subdomain,
+			))
 	skipped = len(subdomains) - len(pending)
 	# Never-submitted hosts first, then the longest-waiting ones, so with a scan
 	# limit per run the end of a long host list is not starved once the hosts at
@@ -986,7 +1064,7 @@ def acunetix_submit_live_subdomains(
 			"Acunetix submission for scan %s: batch %d/%d (%d hosts)",
 			scan_history_id, index, len(batches), len(batch),
 		)
-		for host, target_url in batch:
+		for host, target_url, subdomain in batch:
 			defer = start_scan_on_submit and submitted >= max_scans
 			if not _submit_acunetix_host(
 				self,
@@ -999,6 +1077,7 @@ def acunetix_submit_live_subdomains(
 				scan_history_id=scan_history_id,
 				known_targets=known_targets,
 				defer_scan_reason=defer_reason if defer else None,
+				subdomain=subdomain,
 			):
 				failed += 1
 			elif defer:

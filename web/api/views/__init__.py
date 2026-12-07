@@ -82,7 +82,7 @@ from api.views.targets import (
     AddTarget, UpdateTarget, ListTargetsDatatableViewSet, AddManualSubdomain,
     DeleteSubdomain, ToggleSubdomainImportantStatus, QueryInterestingSubdomains,
     ParameterSummaryView, SecretLeakViewSet, EmailBreachViewSet, CheckEmailBreach,
-    ScreenshotViewSet, DirectoryViewSet,
+    ScreenshotViewSet, PerformanceBenchmarkViewSet, DirectoryViewSet,
     ListOrganizations, CreateOrganization, UpdateOrganization, ListTargetsInOrganization,
     ListTargetsWithoutOrganization,
 )

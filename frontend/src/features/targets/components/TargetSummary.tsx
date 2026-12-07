@@ -61,7 +61,8 @@ import {
   Camera,
   BarChart2 as BarChartIcon,
   Play,
-  Square
+  Square,
+  Gauge
 } from 'lucide-react';
 import { useTargetSummary } from '../api';
 import { StartScanModal } from '../../scans/components/StartScanModal';
@@ -80,6 +81,7 @@ import { VulnerabilityTable } from '../../vulnerabilities/components/Vulnerabili
 import PluginComponent from '../../plugins/components/PluginComponent';
 import VisualizationTab from '../../scans/components/VisualizationTab';
 import { AttackSurfaceTab } from '../../scans/components/AttackSurfaceTab';
+import { PerformanceTab } from '../../scans/components/PerformanceTab';
 import PluginCardSlot from '../../plugins/components/PluginCardSlot';
 import { AiExportModal } from '../../scans/components/AiExportModal';
 import { ExposureList } from '../../exposures/components/ExposureList';
@@ -174,6 +176,7 @@ export const TargetSummary = () => {
     { label: 'SUBDOMAINS', icon: Globe },
     { label: 'DIRECTORIES', icon: Folder },
     { label: 'URLS', icon: LinkIcon },
+    { label: 'PERFORMANCE', icon: Gauge },
     { label: 'PARAMETERS', icon: Search },
     { label: 'VULNERABILITIES', icon: ShieldAlert },
     { label: 'EXPOSURES', icon: ShieldAlert },
@@ -829,6 +832,9 @@ export const TargetSummary = () => {
         {tabs[activeTab]?.label === 'SUBDOMAINS' && <SubdomainsTab projectSlug={projectSlug || 'default'} targetId={parseInt(targetId || '0')} initialAlive={subdomainInitialAlive} />}
         {tabs[activeTab]?.label === 'DIRECTORIES' && <DirectoriesTab projectSlug={projectSlug || 'default'} targetId={parseInt(targetId || '0')} scanId={latestScanId} />}
         {tabs[activeTab]?.label === 'URLS' && <EndpointsTab projectSlug={projectSlug || 'default'} targetId={parseInt(targetId || '0')} initialAlive={endpointsInitialAlive} />}
+        {tabs[activeTab]?.label === 'PERFORMANCE' && (
+          <PerformanceTab projectSlug={projectSlug || 'default'} targetId={parseInt(targetId || '0')} />
+        )}
         {tabs[activeTab]?.label === 'PARAMETERS' && <ParametersTab targetId={parseInt(targetId || '0')} scanId={latestScanId} />}
         {tabs[activeTab]?.label === 'VULNERABILITIES' && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

@@ -792,7 +792,9 @@ class ScanActivityRetryAPIView(APIView):
         }
         if singular:
             # Keep singular namespace / host scope on timeline retry.
+            # Do not invent https:// here — resolve after subdomain/meta are known.
             ctx["singular_tool_run"] = True
+            preferred_http_url = None
             host_raw = (activity_obj.target_host or "").strip()
             if host_raw:
                 hostname = (
@@ -801,15 +803,10 @@ class ScanActivityRetryAPIView(APIView):
                     else host_raw.split("/")[0]
                 )
                 if hostname:
-                    http_url = (
-                        host_raw
-                        if "://" in host_raw
-                        else f"https://{hostname}/"
-                    )
+                    if "://" in host_raw:
+                        preferred_http_url = host_raw
                     ctx["subdomain_name"] = hostname
-                    ctx["subdomain_http_url"] = http_url
                     ctx["hosts"] = [hostname]
-                    ctx["urls"] = [http_url]
                     ctx["target_host"] = hostname
                     from startScan.models import Subdomain
                     sub = Subdomain.objects.filter(
@@ -841,22 +838,47 @@ class ScanActivityRetryAPIView(APIView):
                         ctx['subdomain_id'] = meta['subdomain_id']
                     if meta.get('subdomain_name') and not ctx.get('subdomain_name'):
                         ctx['subdomain_name'] = meta['subdomain_name']
-                    if meta.get('http_url') and not ctx.get('urls'):
-                        ctx['urls'] = [meta['http_url']]
-                        ctx['subdomain_http_url'] = meta['http_url']
+                    if meta.get('http_url'):
+                        preferred_http_url = meta['http_url']
             except Exception:
                 logger.exception(
                     'Failed to restore singular_meta for activity %s', activity_obj.id,
                 )
+            if ctx.get('subdomain_name') or ctx.get('subdomain_id'):
+                from startScan.models import Subdomain
+                sub = None
+                if ctx.get('subdomain_id'):
+                    sub = Subdomain.objects.filter(pk=ctx['subdomain_id']).first()
+                resolved = resolve_target_http_url(
+                    ctx.get('subdomain_name'),
+                    preferred_url=preferred_http_url,
+                    subdomain=sub,
+                    scan_id=scan.id,
+                    trailing_slash=True,
+                ) or preferred_http_url or (
+                    f"http://{ctx['subdomain_name']}/"
+                    if ctx.get('subdomain_name') else ''
+                )
+                if resolved:
+                    ctx['subdomain_http_url'] = resolved
+                    ctx['urls'] = [resolved]
+                    if ctx.get('subdomain_name'):
+                        ctx['hosts'] = [ctx['subdomain_name']]
+                        ctx['target_host'] = ctx['subdomain_name']
         if activity_obj.subscan_id is not None:
             subscan = activity_obj.subscan
             ctx["subscan_id"] = activity_obj.subscan_id
             if subscan and subscan.subdomain_id:
                 ctx["subdomain_id"] = subscan.subdomain_id
                 ctx["subdomain_name"] = subscan.subdomain.name
-                ctx["subdomain_http_url"] = (
+                ctx["subdomain_http_url"] = resolve_target_http_url(
+                    subscan.subdomain.name,
+                    subdomain=subscan.subdomain,
+                    scan_id=scan.id,
+                    trailing_slash=True,
+                ) or (
                     subscan.subdomain.http_url
-                    or f"https://{subscan.subdomain.name}/"
+                    or f"http://{subscan.subdomain.name}/"
                 )
                 ctx["hosts"] = [subscan.subdomain.name]
                 ctx["urls"] = [ctx["subdomain_http_url"]]

@@ -147,6 +147,61 @@ print('[entrypoint] SwaggerSpy regex patch applied')
 EOF
 fi
 
+# Soft-fail empty/non-JSON API bodies in porch-pirate and SwaggerSpy.
+# Scripts are baked into the image and also bind-mounted from docker/scripts.
+if [ -f /usr/src/scripts/patch_porch_pirate.py ]; then
+  python3 /usr/src/scripts/patch_porch_pirate.py || \
+    echo "[entrypoint] porch-pirate patch skipped/failed"
+fi
+if [ -f /usr/src/scripts/patch_swaggerspy_json.py ]; then
+  python3 /usr/src/scripts/patch_swaggerspy_json.py || \
+    echo "[entrypoint] SwaggerSpy JSON patch skipped/failed"
+fi
+
+# Temporary fix for msftrecon get_domains NameError (args.json outside main).
+# Upstream still references module-level `args` inside AzureRecon.get_domains;
+# store the flag on self and soft-fail in JSON mode so OSINT can continue.
+if [ -f "/usr/src/github/msftrecon/msftrecon/msftrecon.py" ] && \
+   grep -qF "if args.json:" /usr/src/github/msftrecon/msftrecon/msftrecon.py; then
+  python3 << 'EOF'
+import re
+path = '/usr/src/github/msftrecon/msftrecon/msftrecon.py'
+with open(path, 'r', encoding='utf-8') as f:
+    code = f.read()
+if 'self.json = args.json' not in code:
+    code = code.replace(
+        'self.debug = args.debug',
+        'self.debug = args.debug\n        self.json = args.json',
+        1,
+    )
+pattern = re.compile(
+    r'except Exception:\s*\n'
+    r'[ \t]*if args\.json:\s*\n'
+    r'[ \t]*print\(json\.dumps\(\{"error":"Unable to execute request\. Wrong domain"\},indent=1\)\)\s*\n'
+    r'[ \t]*else:\s*\n'
+    r'[ \t]*print\("\[-\] Unable to execute request\. Wrong domain\?"\)\s*\n'
+    r'[ \t]*exit\(\)',
+    re.M,
+)
+replacement = (
+    'except Exception:\n'
+    '            if self.json:\n'
+    '                # Soft-fail in JSON mode so run_all_checks can still emit results.\n'
+    '                self.domains = []\n'
+    '                self.tenant_name = ""\n'
+    '                return\n'
+    '            print("[-] Unable to execute request. Wrong domain?")\n'
+    '            exit()'
+)
+code, n = pattern.subn(replacement, code, count=1)
+if n != 1:
+    raise SystemExit('msftrecon patch target not found')
+with open(path, 'w', encoding='utf-8') as f:
+    f.write(code)
+print('[entrypoint] msftrecon args.json NameError patch applied')
+EOF
+fi
+
 
 # update whatportis
 if [ "$RUN_TOOL_UPDATES" = "1" ]; then
@@ -274,6 +329,7 @@ ensure_github_tool Sublist3r https://github.com/aboul3la/Sublist3r sublist3r.py
 ensure_github_tool ctfr https://github.com/UnaPibaGeek/ctfr ctfr.py
 ensure_github_tool jwt_tool https://github.com/ticarpi/jwt_tool jwt_tool.py
 ensure_github_tool graphql-cop https://github.com/dolevf/graphql-cop.git graphql-cop.py
+ensure_github_tool loxs https://github.com/coffinxp/loxs loxs.py
 
 # Acunetix Python API client (optional engine toggle; inventory expects pip package)
 ensure_github_tool acunetix-python https://github.com/WazeHell/acunetix-python acunetix/__init__.py package
@@ -430,6 +486,44 @@ fi
 # Split oversized nuclei tags
 # echo "[entrypoint] Running Nuclei tag splitter..."
 # python3 /usr/src/scripts/nuclei_tag_splitter.py
+
+# Dork engine free cascade (SearXNG optional + xnldorker Playwright browsers).
+# Bind-mount first (dev), then image copy under /usr/src/scripts.
+_DORK_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_dork_engine_runtime.sh \
+  /usr/src/app/ensure_dork_engine_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _DORK_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_DORK_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_DORK_ENSURE"
+  ensure_dork_engine_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_dork_engine_runtime.sh not found — skipping dork runtime check"
+fi
+
+_LOXS_ENSURE=""
+for _cand in \
+  /usr/src/scripts/ensure_loxs_runtime.sh \
+  /usr/src/app/ensure_loxs_runtime.sh
+do
+  if [ -f "$_cand" ]; then
+    _LOXS_ENSURE="$_cand"
+    break
+  fi
+done
+if [ -n "$_LOXS_ENSURE" ]; then
+  # shellcheck disable=SC1090
+  source "$_LOXS_ENSURE"
+  ensure_loxs_runtime || true
+else
+  echo "[entrypoint] WARN: ensure_loxs_runtime.sh not found — skipping loxs runtime check"
+fi
 
 # wait $INTERNAL_TOOLS_PID
 echo "[entrypoint] Starting Temporal Python Orchestrator..."

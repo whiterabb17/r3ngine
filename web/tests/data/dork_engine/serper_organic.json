@@ -1,0 +1,19 @@
+{
+  "organic": [
+    {
+      "link": "https://example-dork.local/login",
+      "title": "Acme Login Portal",
+      "snippet": "Sign in to the Acme admin console"
+    },
+    {
+      "link": "https://example-dork.local/admin/",
+      "title": "Admin Panel",
+      "snippet": "Internal administration interface"
+    },
+    {
+      "link": "https://evil.example/out-of-scope",
+      "title": "Unrelated Host",
+      "snippet": "Should be filtered when site_scope is example-dork.local"
+    }
+  ]
+}

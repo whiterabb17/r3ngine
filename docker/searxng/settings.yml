@@ -1,0 +1,37 @@
+# Minimal SearXNG config for r3ngine dork engine (JSON API enabled).
+# Enable with COMPOSE_PROFILES including "searxng".
+#
+# use_default_settings as a mapping lets us remove engines that fail to import
+# without Tor (ahmia/torch) and skip Google CSE (needs API keys).
+use_default_settings:
+  engines:
+    remove:
+      - ahmia
+      - torch
+      - google cse
+      # Often "access denied" from datacenter IPs; not needed for site: dorks.
+      - wikidata
+
+general:
+  instance_name: "r3ngine-searxng"
+  enable_metrics: false
+  # Required by Wikipedia / Wikidata / OSM policy (SEARXNG_CONTACT_URL).
+  contact_url: "mailto:ops@localhost"
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  formats:
+    - html
+    - json
+
+server:
+  # Overridden at runtime by SEARXNG_SECRET / compose when set.
+  secret_key: "ultrasecretkey_change_me_in_production_r3ngine"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+ui:
+  static_use_hash: true

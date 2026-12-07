@@ -168,7 +168,7 @@ export const ScanReportModal: React.FC<ScanReportModalProps> = ({ open, onClose,
     setIsGenerating(true);
     
     try {
-      const params = new URLSearchParams({
+      const params = {
         report_type: reportType,
         report_template: reportTemplate,
         ignore_info_vuln: techSettings.ignoreInfoVuln ? 'True' : 'False',
@@ -189,8 +189,8 @@ export const ScanReportModal: React.FC<ScanReportModalProps> = ({ open, onClose,
         include_employees: techSettings.employees ? 'True' : 'False',
         include_performance_benchmarking: techSettings.performanceBenchmarking ? 'True' : 'False',
         download: download ? 'True' : 'False',
-        comments: comments
-      });
+        comments,
+      };
       
       const data = await createScanReport(scanId, params);
       if (data.status && data.report_id) {

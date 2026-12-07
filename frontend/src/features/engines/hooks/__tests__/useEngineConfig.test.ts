@@ -494,6 +494,27 @@ describe('useEngineConfig settings moved to where the backend reads them', () =>
     expect(mappingAt(vuln, 'node_scanner')).toEqual({ run_node2shell: false });
   });
 
+  it('writes django4shell under django_scanner', () => {
+    const { result } = renderHook(() => useEngineConfig('vulnerability_scan:\n  run_nuclei: true\n'));
+    act(() => result.current.updateSection('vulnerability_scan', { run_django4shell: false }));
+    const vuln = mappingAt(loadMapping(result.current.yaml), 'vulnerability_scan');
+    expect(mappingAt(vuln, 'django_scanner')).toEqual({ run_django4shell: false });
+  });
+
+  it('writes log4shell under log4shell_scanner', () => {
+    const { result } = renderHook(() => useEngineConfig('vulnerability_scan:\n  run_nuclei: true\n'));
+    act(() => result.current.updateSection('vulnerability_scan', { run_log4shell: false }));
+    const vuln = mappingAt(loadMapping(result.current.yaml), 'vulnerability_scan');
+    expect(mappingAt(vuln, 'log4shell_scanner')).toEqual({ run_log4shell: false });
+  });
+
+  it('writes spring4shell under spring_scanner', () => {
+    const { result } = renderHook(() => useEngineConfig('vulnerability_scan:\n  run_nuclei: true\n'));
+    act(() => result.current.updateSection('vulnerability_scan', { run_spring4shell: false }));
+    const vuln = mappingAt(loadMapping(result.current.yaml), 'vulnerability_scan');
+    expect(mappingAt(vuln, 'spring_scanner')).toEqual({ run_spring4shell: false });
+  });
+
   it('writes the OSINT breach lookups under osint.leaks_and_secrets', () => {
     const { result } = renderHook(() => useEngineConfig('osint:\n  discover: [emails]\n'));
     act(() => result.current.updateSection('osint', { leaklookup: true }));

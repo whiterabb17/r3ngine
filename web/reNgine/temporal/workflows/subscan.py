@@ -490,9 +490,12 @@ class SubScanWorkflow:
                         retry_policy=RetryPolicy(maximum_attempts=1),
                     )
                 elif t == "host_recon":
+                    with workflow.unsafe.imports_passed_through():
+                        from reNgine.target_router import enrich_host_recon_subscan_ctx
+                    host_ctx = enrich_host_recon_subscan_ctx(ctx_task)
                     await workflow.execute_child_workflow(
                         "HostReconWorkflow",
-                        ctx_task,
+                        host_ctx,
                         id=f"{workflow.info().workflow_id}-{workflow.info().run_id[:8]}-hostrecon",
                         task_queue="python-orchestrator-queue",
                         execution_timeout=timedelta(days=7),
@@ -500,9 +503,12 @@ class SubScanWorkflow:
                         retry_policy=RetryPolicy(maximum_attempts=1),
                     )
                 elif t == "cidr_recon":
+                    with workflow.unsafe.imports_passed_through():
+                        from reNgine.target_router import enrich_cidr_recon_subscan_ctx
+                    cidr_ctx = enrich_cidr_recon_subscan_ctx(ctx_task)
                     await workflow.execute_child_workflow(
                         "CIDRReconWorkflow",
-                        ctx_task,
+                        cidr_ctx,
                         id=f"{workflow.info().workflow_id}-{workflow.info().run_id[:8]}-cidrrecon",
                         task_queue="python-orchestrator-queue",
                         execution_timeout=timedelta(days=7),

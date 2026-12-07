@@ -197,6 +197,8 @@ services:
       - ASSESSMENT_COPILOT_URL=${ASSESSMENT_COPILOT_URL:-http://assessment-copilot:8091}
       - ASSESSMENT_OLLAMA_URL=${ASSESSMENT_OLLAMA_URL:-http://ollama:11434}
       - COPILOT_MODEL_DEFAULT=${COPILOT_MODEL_DEFAULT:-qwen2.5:7b-instruct}
+      # Optional SearXNG metasearch (profile "searxng"); dork engine falls back to xnldorker when down.
+      - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
     volumes:
       - ../web:/usr/src/app
       - ../frontend:/usr/src/app/frontend
@@ -213,6 +215,10 @@ services:
       # No /var/run/docker.sock: plugin restarts exit the process (restart: always),
       # tool probes run on the orchestrator, and Tor/Ollama are profile services.
       - ./web/entrypoint.sh:/usr/src/app/entrypoint.sh:ro
+      - ./scripts/ensure_dork_engine_runtime.sh:/usr/src/scripts/ensure_dork_engine_runtime.sh:ro
+      - ./scripts/ensure_loxs_runtime.sh:/usr/src/scripts/ensure_loxs_runtime.sh:ro
+      - ./scripts/patch_porch_pirate.py:/usr/src/scripts/patch_porch_pirate.py:ro
+      - ./scripts/patch_swaggerspy_json.py:/usr/src/scripts/patch_swaggerspy_json.py:ro
       - assessments_data:/usr/src/assessments
     ports:
       # Loopback only: nginx reaches gunicorn over the compose network, so
@@ -401,6 +407,45 @@ services:
         reservations:
           memory: 2G
 
+  # Self-hosted SearXNG for the free dork-engine cascade (JSON API).
+  # Enable with COMPOSE_PROFILES=...,searxng. Scans work without it via xnldorker.
+  searxng:
+    profiles: ["searxng"]
+    image: docker.io/searxng/searxng:2026.11.30-ac80ddb03
+    restart: always
+    logging: *default-logging
+    environment:
+      # Bind on all interfaces inside the container network namespace.
+      # No trailing slash here — .env may already include one; a double slash breaks base_url.
+      - SEARXNG_BASE_URL=${SEARXNG_URL:-http://searxng:8080}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - ./searxng/limiter.toml:/etc/searxng/limiter.toml:ro
+    networks:
+      - r3ngine_network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-qO-",
+          "--timeout=5",
+          "--header=X-Real-IP: 127.0.0.1",
+          "--header=X-Forwarded-For: 127.0.0.1",
+          "--header=Accept: application/json",
+          "http://127.0.0.1:8080/search?q=r3ngine-health&format=json",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 128M
+
   # Assessment Copilot sidecar. Uses the shared `ollama` service (same image /
   # volume as AI Hub). Enable with COMPOSE_PROFILES=...,copilot or
   # `make install-copilot` / `make up-copilot` (starts ollama if it is down).
@@ -542,6 +587,7 @@ services:
       - ASSESSMENT_COPILOT_URL=${ASSESSMENT_COPILOT_URL:-http://assessment-copilot:8091}
       - ASSESSMENT_OLLAMA_URL=${ASSESSMENT_OLLAMA_URL:-http://ollama:11434}
       - COPILOT_MODEL_DEFAULT=${COPILOT_MODEL_DEFAULT:-qwen2.5:7b-instruct}
+      - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
     depends_on:
       temporal:
         condition: service_healthy
@@ -563,6 +609,10 @@ services:
       - tool_config:/root/.config
       - static_volume:/usr/src/app/staticfiles/
       - ./temporal-python-orchestrator/entrypoint.sh:/usr/src/app/temporal-entrypoint.sh:ro
+      - ./scripts/ensure_dork_engine_runtime.sh:/usr/src/scripts/ensure_dork_engine_runtime.sh:ro
+      - ./scripts/ensure_loxs_runtime.sh:/usr/src/scripts/ensure_loxs_runtime.sh:ro
+      - ./scripts/patch_porch_pirate.py:/usr/src/scripts/patch_porch_pirate.py:ro
+      - ./scripts/patch_swaggerspy_json.py:/usr/src/scripts/patch_swaggerspy_json.py:ro
     networks:
       - r3ngine_network
     healthcheck:
@@ -611,6 +661,7 @@ services:
       - tool_config:/root/.config
       - static_volume:/usr/src/app/staticfiles/
       - ./temporal-go-executor/entrypoint.sh:/usr/src/app/executor-entrypoint.sh:ro
+      - ./scripts/ensure_loxs_runtime.sh:/usr/src/scripts/ensure_loxs_runtime.sh:ro
     networks:
       - r3ngine_network
     healthcheck:

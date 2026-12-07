@@ -15,6 +15,7 @@ FULL_YAML = {
     'vulnerability_scan': {
         'run_nuclei': True,
         'run_dalfox': True,
+        'run_loxs': True,
         'run_crlfuzz': False,
         'run_wpscan': True,
         'run_s3scanner': True,
@@ -62,6 +63,7 @@ class TestBuildScanTaskPlan(SimpleTestCase):
         names = [t['name'] for t in plan]
         self.assertIn('nuclei_scan', names)
         self.assertIn('dalfox_xss_scan', names)
+        self.assertIn('loxs_scan', names)
         self.assertIn('wpscan_scan', names)
         self.assertIn('s3scanner', names)
         self.assertIn('vigolium_scan', names)

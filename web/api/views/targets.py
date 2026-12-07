@@ -140,7 +140,11 @@ class AddTarget(APIView):
 				else:
 					extended_targets_created += 1
 			else:
-				regular_targets.append({'name': target_name, 'description': description})
+				regular_targets.append({
+					'name': target_name,
+					'description': description,
+					'target_type': effective_type,
+				})
 
 		status_import = False
 		if regular_targets:
@@ -656,6 +660,118 @@ class ScreenshotViewSet(viewsets.ModelViewSet):
 			queryset = queryset.filter(scan_history__id=scan_id)
 		
 		return queryset.order_by('-created_at')
+
+
+class PerformanceBenchmarkViewSet(viewsets.ReadOnlyModelViewSet):
+	"""List Lighthouse performance benchmarks for a scan or target.
+
+	Requires ``scan_id`` and/or ``target_id`` so callers cannot dump every
+	project's benchmarks in one unpaginated response.
+	"""
+
+	permission_classes = [IsPenetrationTester]
+	serializer_class = PerformanceBenchmarkSerializer
+	pagination_class = None
+	queryset = PerformanceBenchmark.objects.none()
+
+	def list(self, request, *args, **kwargs):
+		if not (request.query_params.get('scan_id') or request.query_params.get('target_id')):
+			return Response(
+				{'error': 'scan_id or target_id is required'},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+		return super().list(request, *args, **kwargs)
+
+	def get_queryset(self):
+		req = self.request
+		project = req.query_params.get('project')
+		target_id = req.query_params.get('target_id')
+		scan_id = req.query_params.get('scan_id')
+
+		if not (scan_id or target_id):
+			return PerformanceBenchmark.objects.none()
+
+		queryset = PerformanceBenchmark.objects.select_related('subdomain', 'scan_history')
+		if project:
+			queryset = queryset.filter(scan_history__domain__project__slug=project)
+		if target_id:
+			queryset = queryset.filter(scan_history__domain_id=target_id)
+		if scan_id:
+			queryset = queryset.filter(scan_history_id=scan_id)
+		# Scored rows first; failed/null Lighthouse runs last (Postgres DESC is NULLS FIRST).
+		return queryset.order_by(F('performance_score').desc(nulls_last=True), 'http_url')
+
+	@action(detail=False, methods=['get'])
+	def summary(self, request):
+		"""Return KPI aggregates for a scan, or the latest target scan with rows."""
+		from reNgine.report_performance import build_performance_context
+
+		scan_id = request.query_params.get('scan_id')
+		target_id = request.query_params.get('target_id')
+		project = request.query_params.get('project')
+
+		if not (scan_id or target_id):
+			return Response(
+				{'error': 'scan_id or target_id is required'},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+
+		available_scans = []
+		scan = None
+
+		base = PerformanceBenchmark.objects.all()
+		if project:
+			base = base.filter(scan_history__domain__project__slug=project)
+		if target_id:
+			base = base.filter(scan_history__domain_id=target_id)
+		if scan_id:
+			base = base.filter(scan_history_id=scan_id)
+
+		# Clear model Meta.ordering so DISTINCT is not widened by captured_at.
+		scan_ids = list(
+			base.order_by().values_list('scan_history_id', flat=True).distinct()
+		)
+		if scan_ids:
+			scans = (
+				ScanHistory.objects
+				.filter(id__in=scan_ids)
+				.select_related('scan_type')
+				.order_by('-start_scan_date')
+			)
+			for s in scans:
+				available_scans.append({
+					'id': s.id,
+					'engine_name': s.scan_type.engine_name if s.scan_type else None,
+					'start_scan_date': s.start_scan_date.isoformat() if s.start_scan_date else None,
+					'scan_status': s.scan_status,
+				})
+
+		# Resolve the scan even when no Lighthouse rows exist so httpx probe
+		# latency KPIs can still be computed (matches PDF report behavior).
+		if scan_id:
+			scan = ScanHistory.objects.filter(id=scan_id).first()
+		elif scan_ids:
+			scan = ScanHistory.objects.filter(id__in=scan_ids).order_by('-start_scan_date').first()
+
+		if not scan:
+			return Response({
+				'has_benchmarks': False,
+				'benchmark_count': 0,
+				'success_count': 0,
+				'avg_performance_score': None,
+				'avg_lcp_ms': None,
+				'avg_fcp_ms': None,
+				'probe_latency': {'count': 0, 'avg_ms': None, 'median_ms': None, 'p95_ms': None},
+				'rows': [],
+				'scan_id': None,
+				'available_scans': available_scans,
+			})
+
+		# Tab UI loads the URL table separately; keep summary light.
+		ctx = build_performance_context(scan, table_limit=0)
+		ctx['scan_id'] = scan.id
+		ctx['available_scans'] = available_scans
+		return Response(ctx)
 
 
 from rest_framework.permissions import AllowAny

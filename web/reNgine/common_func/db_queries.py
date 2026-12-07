@@ -301,6 +301,179 @@ def get_http_urls(
 	return endpoints
 
 
+def _format_resolved_target_url(url, trailing_slash=False, base_only=False):
+	"""Normalize a resolved target URL for tool consumption."""
+	url = (url or '').strip().rstrip('/')
+	if not url:
+		return ''
+	if base_only:
+		parsed = urlparse(url)
+		if parsed.scheme and parsed.netloc:
+			url = f'{parsed.scheme}://{parsed.netloc}'
+	if trailing_slash and not url.endswith('/'):
+		url = f'{url}/'
+	return url
+
+
+def _coerce_db_id(value):
+	"""Return a real positive int PK, or None for mocks/lists/garbage."""
+	if isinstance(value, bool) or value is None:
+		return None
+	if isinstance(value, int):
+		return value if value > 0 else None
+	if isinstance(value, str):
+		text = value.strip()
+		if text.isdigit():
+			parsed = int(text)
+			return parsed if parsed > 0 else None
+	return None
+
+
+def _coerce_host_str(value):
+	"""Return a stripped hostname string, or '' for non-strings (e.g. MagicMock)."""
+	if not isinstance(value, str):
+		return ''
+	return value.strip()
+
+
+def _coerce_url_str(value):
+	"""Return a stripped URL string, or '' for non-strings."""
+	if not isinstance(value, str):
+		return ''
+	return value.strip()
+
+
+def _url_hostname_matches(url, host):
+	"""True when url has no comparable host, or its hostname equals host."""
+	if not host:
+		return True
+	hostname = (urlparse(url).hostname or '').lower()
+	return bool(hostname) and hostname == host.lower()
+
+
+def resolve_target_http_url(
+		host_name=None,
+		*,
+		preferred_url=None,
+		subdomain=None,
+		ctx=None,
+		scan_id=None,
+		trailing_slash=False):
+	"""Resolve a scan target URL with HTTP-only scheme awareness.
+
+	Preference order:
+	1. Alive HTTPS endpoints for the host (or subdomain/scan scope)
+	2. Alive HTTP endpoints when no valid HTTPS exists
+	3. Explicit preferred_url / subdomain.http_url / ctx subdomain_http_url
+	4. Default ``https://{host}`` when scheme evidence is unavailable
+
+	Alive endpoint evidence wins over stored URLs so stale ``https://`` values
+	do not override a crawl that proved the host is HTTP-only.
+
+	Stored fallback URLs whose hostname does not match ``host`` are ignored
+	(e.g. a subdomain row that incorrectly inherited the apex http_url).
+
+	Args:
+		host_name (str|None): Hostname to synthesize when needed.
+		preferred_url (str|None): Caller-provided URL (ctx/tool override).
+		subdomain (Subdomain|None): Subdomain row whose ``http_url`` may be used.
+		ctx (dict|None): Scan context (``subdomain_http_url``, ids).
+		scan_id (int|None): ScanHistory pk override.
+		trailing_slash (bool): Append a trailing slash (e.g. WPScan).
+
+	Returns:
+		str: Resolved target URL, or empty string when no host can be derived.
+	"""
+	ctx = ctx or {}
+	host = (
+		_coerce_host_str(host_name)
+		or _coerce_host_str(getattr(subdomain, 'name', None) if subdomain is not None else None)
+		or _coerce_host_str(ctx.get('subdomain_name'))
+	)
+
+	scan_history_id = _coerce_db_id(scan_id) or _coerce_db_id(ctx.get('scan_history_id'))
+	subdomain_id = (
+		_coerce_db_id(getattr(subdomain, 'id', None) if subdomain is not None else None)
+		or _coerce_db_id(ctx.get('subdomain_id'))
+	)
+
+	def _stored_fallback():
+		for raw in (
+			preferred_url,
+			getattr(subdomain, 'http_url', None) if subdomain is not None else None,
+			ctx.get('subdomain_http_url'),
+		):
+			url = _coerce_url_str(raw)
+			if not (url and '://' in url):
+				continue
+			if not _url_hostname_matches(url, host):
+				continue
+			return _format_resolved_target_url(url, trailing_slash=trailing_slash)
+		return None
+
+	# Endpoint evidence must be scan- or subdomain-scoped. Hostname-only callers
+	# (e.g. Acunetix fallback) must not scan the whole EndPoint table.
+	if not subdomain_id and not scan_history_id:
+		stored = _stored_fallback()
+		if stored:
+			return stored
+		if not host:
+			return ''
+		return _format_resolved_target_url(
+			f'https://{host}', trailing_slash=trailing_slash
+		)
+
+	# Scan-scoped evidence without a host is ambiguous (many hosts in one scan).
+	if not subdomain_id and not host:
+		return ''
+
+	query = EndPoint.objects.filter(
+		http_status__gt=0,
+		http_status__lt=500,
+	).exclude(http_status=404)
+	if subdomain_id:
+		query = query.filter(subdomain_id=subdomain_id)
+	else:
+		query = query.filter(scan_history_id=scan_history_id)
+
+	alive_urls = list(query.order_by('http_url').values_list('http_url', flat=True).distinct())
+	https_base = None
+	http_base = None
+	host_lower = host.lower() if host else ''
+
+	for url in alive_urls:
+		if not isinstance(url, str):
+			continue
+		parsed = urlparse(url)
+		if not parsed.scheme or not parsed.netloc:
+			continue
+		if host_lower:
+			hostname = (parsed.hostname or '').lower()
+			if hostname != host_lower:
+				continue
+		base = f'{parsed.scheme}://{parsed.netloc}'
+		if parsed.scheme == 'https' and https_base is None:
+			https_base = base
+		elif parsed.scheme == 'http' and http_base is None:
+			http_base = base
+
+	chosen = https_base or http_base
+	if chosen:
+		return _format_resolved_target_url(
+			chosen, trailing_slash=trailing_slash, base_only=False
+		)
+
+	stored = _stored_fallback()
+	if stored:
+		return stored
+
+	if not host:
+		return ''
+	return _format_resolved_target_url(
+		f'https://{host}', trailing_slash=trailing_slash
+	)
+
+
 def collect_all_scan_urls(ctx, results_dir, ignore_files=True):
 	"""Collect all discovered URLs for a scan from both DB and spidering result files.
 

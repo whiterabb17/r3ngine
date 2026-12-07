@@ -3,7 +3,7 @@ from django.db.models import prefetch_related_objects
 from rest_framework import serializers
 
 from api.serializers.hosts import TechnologySerializer
-from startScan.models import AuthCandidate, EndPoint, Parameter
+from startScan.models import AuthCandidate, EndPoint, Parameter, PerformanceBenchmark
 
 
 class EndPointChangesSerializer(serializers.ModelSerializer):
@@ -84,3 +84,30 @@ class EndpointOnlyURLsSerializer(serializers.ModelSerializer):
 	class Meta:
 		model = EndPoint
 		fields = ['http_url']
+
+
+class PerformanceBenchmarkSerializer(serializers.ModelSerializer):
+	subdomain_name = serializers.CharField(source='subdomain.name', read_only=True, allow_null=True)
+	scan_history_id = serializers.IntegerField(source='scan_history.id', read_only=True)
+
+	class Meta:
+		model = PerformanceBenchmark
+		fields = [
+			'id',
+			'http_url',
+			'performance_score',
+			'accessibility_score',
+			'best_practices_score',
+			'seo_score',
+			'fcp_ms',
+			'lcp_ms',
+			'tbt_ms',
+			'cls',
+			'speed_index_ms',
+			'tti_ms',
+			'ttfb_ms',
+			'error',
+			'captured_at',
+			'scan_history_id',
+			'subdomain_name',
+		]

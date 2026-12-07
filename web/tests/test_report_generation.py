@@ -17,11 +17,14 @@ def _stub_chart_render(test_case):
     test_case.addCleanup(patcher.stop)
     return mock_to_image
 
-class ReportGenerationTest(TransactionTestCase):
+class ReportGenerationTest(TestCase):
     """
     Test suite to verify that PDF report generation for stress testing runs successfully,
     correctly aggregates telemetry data, and passes all required metrics to WeasyPrint
     without raising NameError or other template compilation crashes.
+
+    Uses TestCase (not TransactionTestCase): generate_report_task only closes DB
+    connections when running in a worker thread, so sync test calls stay fast.
     """
 
     def setUp(self):
@@ -29,11 +32,13 @@ class ReportGenerationTest(TransactionTestCase):
         Set up the test fixtures, including domain, scan history, engine type,
         reports settings, and sample stress results.
         """
+        import uuid
         self.mock_to_image = _stub_chart_render(self)
 
-        # Create dependencies
-        self.domain = Domain.objects.create(name="example.txt")
-        self.engine = EngineType.objects.create(engine_name="Test Engine")
+        # Unique names — --keepdb may retain rows from older TransactionTestCase runs.
+        suffix = uuid.uuid4().hex[:8]
+        self.domain = Domain.objects.create(name=f"example-{suffix}.txt")
+        self.engine = EngineType.objects.create(engine_name=f"Test Engine {suffix}")
         
         # Ensure OpSec and Proxy records exist to prevent DB errors
         OpSec.objects.get_or_create(id=1)
@@ -71,18 +76,32 @@ class ReportGenerationTest(TransactionTestCase):
             max_requests_per_second=200.0
         )
 
-        # Create VulnerabilityReportSetting
-        VulnerabilityReportSetting.objects.create(
-            company_name="Test Corp",
-            company_address="123 Test St",
-            company_email="admin@test.com",
-            company_website="https://test.com",
-            show_rengine_banner=True,
-            show_footer=True,
-            footer_text="Test Footer",
-            show_executive_summary=True,
-            executive_summary_description="Summary for {company_name} scan on {target_name}. P95 Latency: {stress_avg_p95}"
+        setting, _ = VulnerabilityReportSetting.objects.get_or_create(
+            id=1,
+            defaults={
+                'company_name': "Test Corp",
+                'company_address': "123 Test St",
+                'company_email': "admin@test.com",
+                'company_website': "https://test.com",
+                'show_rengine_banner': True,
+                'show_footer': True,
+                'footer_text': "Test Footer",
+                'show_executive_summary': True,
+                'executive_summary_description': (
+                    "Summary for {company_name} scan on {target_name}. "
+                    "P95 Latency: {stress_avg_p95}"
+                ),
+            },
         )
+        setting.company_name = "Test Corp"
+        setting.show_executive_summary = True
+        setting.executive_summary_description = (
+            "Summary for {company_name} scan on {target_name}. "
+            "P95 Latency: {stress_avg_p95}"
+        )
+        setting.footer_text = "Test Footer"
+        setting.show_footer = True
+        setting.save()
 
     @patch('reNgine.tasks.report.HTML')
     @patch('reNgine.charts.generate_subdomain_chart_by_http_status')
@@ -266,13 +285,159 @@ class ReportGenerationTest(TransactionTestCase):
         self.assertIn("Assessment comments: ", rendered_html_without)
         self.assertNotIn("{comments}", rendered_html_without)
 
+    @patch('reNgine.tasks.report.HTML')
+    @patch('reNgine.charts.generate_subdomain_chart_by_http_status')
+    @patch('reNgine.charts.generate_stress_latency_chart')
+    @patch('reNgine.charts.generate_stress_success_rate_chart')
+    def test_report_appends_comments_when_placeholder_missing(
+        self, mock_success_chart, mock_latency_chart, mock_subdomain_chart, mock_html
+    ):
+        mock_subdomain_chart.return_value = 'mocked_chart_base64'
+        mock_latency_chart.return_value = 'mocked_chart_base64'
+        mock_success_chart.return_value = 'mocked_chart_base64'
+        mock_html.return_value.write_pdf.return_value = b"%PDF-1.4 Mock Content"
+
+        setting = VulnerabilityReportSetting.objects.first()
+        setting.executive_summary_description = "Summary for {company_name} without placeholder."
+        setting.save()
+
+        report = ScanReport.objects.create(
+            scan_history=self.scan,
+            report_type="vulnerability",
+            report_template="modern",
+            params={
+                'ignore_info_vuln': False,
+                'include_attack_surface_map': False,
+                'comments': 'Appended assessment notes.',
+            },
+            status=0,
+        )
+        generate_report_task(report.id)
+        rendered = mock_html.call_args[1]['string']
+        self.assertIn("Assessment Comments", rendered)
+        self.assertIn("Appended assessment notes.", rendered)
+
+    @patch('startScan.views.threading.Thread')
+    def test_create_report_post_persists_comments(self, mock_thread):
+        import json
+        from django.contrib.auth import get_user_model
+        from rolepermissions.roles import assign_role
+
+        User = get_user_model()
+        user = User.objects.create_superuser(
+            username='report-comments', password='x', email='rc@example.com'
+        )
+        assign_role(user, 'sys_admin')
+        self.client.force_login(user)
+
+        resp = self.client.post(
+            f'/scan/create_report/{self.scan.id}',
+            data=json.dumps({
+                'report_type': 'full',
+                'report_template': 'modern',
+                'comments': 'Posted assessment comments.',
+                'include_performance_benchmarking': 'False',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload.get('status'))
+        report = ScanReport.objects.get(id=payload['report_id'])
+        self.assertEqual(report.params.get('comments'), 'Posted assessment comments.')
+        mock_thread.assert_called_once()
+        self.assertEqual(mock_thread.call_args.kwargs.get('args'), (report.id,))
+        mock_thread.return_value.start.assert_called_once()
+
+    @patch('reNgine.tasks.report.HTML')
+    @patch('reNgine.tasks.report.generate_attack_surface_map')
+    @patch('reNgine.tasks.report.Neo4jManager')
+    @patch('reNgine.charts.generate_subdomain_chart_by_http_status')
+    def test_cyber_pro_includes_attack_surface_map(
+        self, mock_subdomain_chart, mock_neo4j_cls, mock_gen_map, mock_html
+    ):
+        mock_subdomain_chart.return_value = 'mocked_chart_base64'
+        mock_html.return_value.write_pdf.return_value = b"%PDF-1.4 Mock Content"
+        mock_neo4j = MagicMock()
+        mock_neo4j.get_cytoscape_json.return_value = {
+            'nodes': [{'data': {'id': 'n1', 'label': 'host'}}],
+            'edges': [],
+        }
+        mock_neo4j_cls.return_value = mock_neo4j
+        mock_gen_map.return_value = 'YXR0YWNrLW1hcA=='
+
+        report = ScanReport.objects.create(
+            scan_history=self.scan,
+            report_type='full',
+            report_template='cyber_pro',
+            params={
+                'include_attack_surface_map': True,
+                'ignore_info_vuln': False,
+            },
+            status=0,
+        )
+        generate_report_task(report.id)
+        report.refresh_from_db()
+        self.assertEqual(report.status, 2)
+        mock_gen_map.assert_called_once()
+        rendered = mock_html.call_args[1]['string']
+        self.assertIn('Attack Surface Map', rendered)
+        self.assertIn('YXR0YWNrLW1hcA==', rendered)
+
+    @patch('reNgine.tasks.report.HTML')
+    @patch('reNgine.charts.generate_subdomain_chart_by_http_status')
+    def test_report_includes_api_intelligence_when_selected(
+        self, mock_subdomain_chart, mock_html
+    ):
+        from startScan.models import APIIntelligenceProfile, Subdomain
+
+        mock_subdomain_chart.return_value = 'mocked_chart_base64'
+        mock_html.return_value.write_pdf.return_value = b"%PDF-1.4 Mock Content"
+        api_host = f'api.{self.domain.name}'
+        base_url = f'https://{api_host}/v1'
+        sub = Subdomain.objects.create(
+            name=api_host,
+            scan_history=self.scan,
+            target_domain=self.domain,
+            http_url=f'https://{api_host}/',
+        )
+        APIIntelligenceProfile.objects.create(
+            scan_history=self.scan,
+            target_domain=self.domain,
+            subdomain=sub,
+            base_url=base_url,
+            api_type='rest',
+            endpoint_count=12,
+            requires_auth=True,
+            auth_scheme='Bearer',
+        )
+
+        report = ScanReport.objects.create(
+            scan_history=self.scan,
+            report_type='full',
+            report_template='modern',
+            params={'include_api_intelligence': True},
+            status=0,
+        )
+        generate_report_task(report.id)
+        report.refresh_from_db()
+        self.assertEqual(report.status, 2)
+        rendered = mock_html.call_args[1]['string']
+        self.assertIn('API Intelligence', rendered)
+        self.assertIn(base_url, rendered)
+        self.assertIn('Bearer', rendered)
+
 
 class VulnersReportGroupingTest(TestCase):
     def setUp(self):
+        import uuid
         from scanEngine.models import EngineType
         from startScan.models import Domain, ScanHistory, Vulnerability
-        engine = EngineType.objects.create(engine_name='Test Engine', yaml_configuration='')
-        domain = Domain.objects.create(name='report-test.com')
+        suffix = uuid.uuid4().hex[:8]
+        engine = EngineType.objects.create(
+            engine_name=f'Test Engine {suffix}', yaml_configuration=''
+        )
+        domain = Domain.objects.create(name=f'report-test-{suffix}.com')
         scan = ScanHistory.objects.create(
             domain=domain,
             scan_type=engine,
@@ -327,25 +492,29 @@ class VulnersReportGroupingTest(TestCase):
         self.assertEqual(ctx['all_vulnerabilities_count'], 4)  # 3 vulners + 1 nuclei
 
 
-class SecretLeaksReportContextTest(TransactionTestCase):
+class SecretLeaksReportContextTest(TestCase):
     """Verify secret_leaks context vars are injected (or suppressed) correctly."""
 
     def setUp(self):
+        import uuid
         from scanEngine.models import EngineType, OpSec, Proxy
         _stub_chart_render(self)
         OpSec.objects.get_or_create(id=1)
         Proxy.objects.get_or_create(id=1)
         from targetApp.models import Domain as TargetDomain
         from dashboard.models import Project
+        suffix = uuid.uuid4().hex[:8]
         self.project = Project.objects.create(
-            name='leak-rpt-proj',
-            slug='leak-rpt-proj',
+            name=f'leak-rpt-proj-{suffix}',
+            slug=f'leak-rpt-proj-{suffix}',
             insert_date=timezone.now(),
         )
         self.domain = TargetDomain.objects.create(
-            name='leaktest.example.com', project=self.project, insert_date=timezone.now()
+            name=f'leaktest-{suffix}.example.com',
+            project=self.project,
+            insert_date=timezone.now(),
         )
-        self.engine = EngineType.objects.create(engine_name='Leak Test Engine')
+        self.engine = EngineType.objects.create(engine_name=f'Leak Test Engine {suffix}')
         self.scan = ScanHistory.objects.create(
             domain=self.domain, scan_status=2,
             start_scan_date=timezone.now(), scan_type=self.engine,
@@ -354,7 +523,7 @@ class SecretLeaksReportContextTest(TransactionTestCase):
             scan_history=self.scan,
             tool_name='Semgrep',
             secret_type='AWS Access Key',
-            source_url='https://leaktest.example.com/app.js',
+            source_url=f'https://{self.domain.name}/app.js',
             match_content='AWS_ACCESS_KEY_ID=AKIA...',
         )
 
