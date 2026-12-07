@@ -105,7 +105,8 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({ projectSlug, sca
   const { tokens, isLight } = useThemeTokens();
   const chartColors = getChartSeriesColors(tokens);
 
-  const [selectedScanId, setSelectedScanId] = useState<number | undefined>(scanId);
+  // Manual override for target-scoped scan picker; default comes from summary.
+  const [manualScanId, setManualScanId] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
@@ -120,18 +121,9 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({ projectSlug, sca
     targetId: scanId ? undefined : targetId,
   });
 
-  // Once summary returns available_scans for target scope, lock onto selected/latest.
-  React.useEffect(() => {
-    if (scanId) {
-      setSelectedScanId(scanId);
-      return;
-    }
-    if (selectedScanId) return;
-    const first = summary?.available_scans?.[0]?.id ?? summary?.scan_id ?? undefined;
-    if (first) setSelectedScanId(first);
-  }, [scanId, summary, selectedScanId]);
-
-  const activeScanId = scanId ?? selectedScanId ?? summary?.scan_id ?? undefined;
+  const defaultScanId =
+    summary?.available_scans?.[0]?.id ?? summary?.scan_id ?? undefined;
+  const activeScanId = scanId ?? manualScanId ?? defaultScanId;
 
   const {
     data: rows = [],
@@ -252,7 +244,7 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({ projectSlug, sca
               label="Scan"
               value={activeScanId ?? ''}
               onChange={(e) => {
-                setSelectedScanId(Number(e.target.value));
+                setManualScanId(Number(e.target.value));
                 setPage(0);
               }}
             >
