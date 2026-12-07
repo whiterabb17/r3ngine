@@ -2,6 +2,7 @@ import os
 import random
 import logging
 import re
+import shlex
 import tempfile
 import subprocess
 import json
@@ -212,10 +213,17 @@ class OpSecManager:
         return f"{cmd} {' '.join(flags)}" if flags else cmd
 
     def _apply_misconfig_mapper(self, cmd: str, proxy_ip=None) -> str:
-        flags = []
+        # Current misconfig-mapper CLI uses -headers with ";;"-separated values,
+        # not the httpx/nuclei-style -H flag (which errors: flag provided but not defined).
+        headers: list[str] = []
         if self.settings.enable_random_ua:
-            flags.append(f"-H 'User-Agent: {self.get_random_ua(proxy_ip)}'")
-        return f"{cmd} {' '.join(flags)}" if flags else cmd
+            headers.append(f"User-Agent: {self.get_random_ua(proxy_ip)}")
+        if self.settings.enable_waf_bypass:
+            headers.extend(self.get_waf_headers(proxy_ip))
+        if not headers:
+            return cmd
+        joined = ";; ".join(headers)
+        return f"{cmd} -headers {shlex.quote(joined)}"
 
     def _apply_metagoofil(self, cmd: str, proxy_ip=None) -> str:
         # metagoofil does not support per-request UA; stealth is handled by proxy routing
@@ -348,6 +356,8 @@ class ProxychainsWrapper:
 
         # Shuffle for random distribution across the available pool
         test_list = list(self.proxies)
+        if not test_list:
+            return None
         random.shuffle(test_list)
 
         _log = logging.getLogger(__name__)
@@ -383,7 +393,7 @@ class ProxychainsWrapper:
             remove_proxy_from_pool(proxy_url)
             return None
 
-        max_workers = min(10, len(test_list))
+        max_workers = max(1, min(10, len(test_list)))
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             future_map = {pool.submit(_check_line, line): line for line in test_list}
             for fut in as_completed(future_map):

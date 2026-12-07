@@ -89,7 +89,8 @@ import {
   Square,
   RefreshCw,
   GitBranch,
-  Brain
+  Brain,
+  Gauge
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useScanSummary, useActivityLogs, useScanLogs, useFetchWhois, useStopScan, useStopSubScan, useRetryScanTask, useRetryScanTier, useResumeScan } from '../api';
@@ -110,10 +111,12 @@ import { TacticalPanel } from '../../../components/TacticalPanel';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { VulnerabilityTable } from '../../vulnerabilities/components/VulnerabilityTable';
 import { useGptVulnerabilityDetails, useVulnerability } from '../../vulnerabilities/api';
+import { formatCvssScoreLabel } from '../../vulnerabilities/utils/cvss';
 import { SecretLeaksTab } from './SecretLeaksTab';
 import { AttackSurfaceTab } from './AttackSurfaceTab';
 import VisualizationTab from './VisualizationTab';
 import { ScreenshotsTab } from './ScreenshotsTab';
+import { PerformanceTab } from './PerformanceTab';
 import { ScanReportModal } from './ScanReportModal';
 import { StartScanModal } from './StartScanModal';
 import { OsintTab } from './OsintTab';
@@ -156,6 +159,8 @@ interface GptOverride {
   impact?: string;
   remediation?: string;
   references: string[];
+  estimated_cvss_score?: number | null;
+  cvss_estimated?: boolean;
 }
 
 /**
@@ -194,6 +199,9 @@ const VulnerabilityInfoModal: React.FC<{
           impact: result.impact,
           remediation: result.remediation,
           references: result.references ?? [],
+          // Only keep an estimate when the API applied one (tool/NVD scores stay authoritative).
+          estimated_cvss_score: result.cvss_estimated ? result.estimated_cvss_score : null,
+          cvss_estimated: Boolean(result.cvss_estimated),
         });
       } else {
         setError(result.error || 'Failed to generate GPT description');
@@ -255,7 +263,16 @@ const VulnerabilityInfoModal: React.FC<{
             <Grid container spacing={2}>
               <Grid size={{ xs: 6, md: 3 }}>
                 <Typography sx={{ color: 'text.secondary', fontSize: '0.7rem', fontWeight: 700, mb: 0.5 }}>CVSS SCORE</Typography>
-                <Typography sx={{ color: 'text.primary', fontSize: '0.9rem', fontWeight: 900 }}>{detail?.cvss_score ?? 'N/A'}</Typography>
+                <Typography sx={{ color: 'text.primary', fontSize: '0.9rem', fontWeight: 900 }}>
+                  {formatCvssScoreLabel(
+                    detail?.cvss_score != null
+                      ? detail.cvss_score
+                      : gptOverride?.estimated_cvss_score,
+                    detail?.cvss_score != null
+                      ? Boolean(detail.cvss_estimated)
+                      : Boolean(gptOverride?.cvss_estimated),
+                  )}
+                </Typography>
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <Typography sx={{ color: 'text.secondary', fontSize: '0.7rem', fontWeight: 700, mb: 0.5 }}>CVSS METRICS</Typography>
@@ -1865,6 +1882,7 @@ export const ScanDetailPage = () => {
     { label: 'SUBDOMAINS', icon: Globe },
     { label: 'BUCKETS', icon: Database, show: data.buckets_count > 0 },
     { label: 'SCREENSHOTS', icon: Camera, show: data.scan_info.tasks?.includes('screenshot') },
+    { label: 'PERFORMANCE', icon: Gauge, show: data.scan_info.tasks?.includes('performance_benchmark') },
     { label: 'DIRECTORIES', icon: Folder, show: data.scan_info.tasks?.includes('dir_file_fuzz') },
     { label: 'URLS', icon: LinkIcon },
     { label: 'PARAMETERS', icon: Search },
@@ -2747,6 +2765,7 @@ export const ScanDetailPage = () => {
                 )}
                 {tabs[activeTab]?.label === 'BUCKETS' && renderBuckets()}
                 {tabs[activeTab]?.label === 'SCREENSHOTS' && <ScreenshotsTab projectSlug={projectSlug} scanId={parseInt(scanId)} />}
+                {tabs[activeTab]?.label === 'PERFORMANCE' && <PerformanceTab projectSlug={projectSlug} scanId={parseInt(scanId)} />}
                 {tabs[activeTab]?.label === 'OSINT' && renderOSINT()}
                 {tabs[activeTab]?.label === 'LEAKS' && renderLeaks()}
                 {tabs[activeTab]?.label === 'ATTACK SURFACE' && renderAttackSurface()}
@@ -2764,7 +2783,7 @@ export const ScanDetailPage = () => {
                   />
                 )}
 
-                {!['HOME', 'SUBDOMAINS', 'DIRECTORIES', 'URLS', 'PARAMETERS', 'VULNERABILITIES', 'EXPOSURES', 'BUCKETS', 'SCREENSHOTS', 'OSINT', 'LEAKS', 'EXPLOITS', 'RECON NOTES', 'ATTACK SURFACE', 'VISUALIZATION', 'ATTACK PATHS'].includes(tabs[activeTab]?.label) && !tabs[activeTab]?.isPlugin && (
+                {!['HOME', 'SUBDOMAINS', 'DIRECTORIES', 'URLS', 'PARAMETERS', 'VULNERABILITIES', 'EXPOSURES', 'BUCKETS', 'SCREENSHOTS', 'PERFORMANCE', 'OSINT', 'LEAKS', 'EXPLOITS', 'RECON NOTES', 'ATTACK SURFACE', 'VISUALIZATION', 'ATTACK PATHS'].includes(tabs[activeTab]?.label) && !tabs[activeTab]?.isPlugin && (
                   <Box sx={{ p: 4, textAlign: 'center', border: '1px dashed', borderColor: 'divider', borderRadius: 2 }}>
                     <Typography sx={{ color: 'text.disabled', fontFamily: 'Orbitron', fontSize: '0.8rem' }}>MODULE STAGING AREA: {tabs[activeTab]?.label}</Typography>
                     <Typography sx={{ color: 'text.disabled', fontSize: '0.65rem', mt: 1 }}>SYNCHRONIZING DATA FROM LEGACY INTERFACE...</Typography>

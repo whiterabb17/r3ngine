@@ -75,6 +75,9 @@ from reNgine.tasks.parsers import (
     parse_dalfox_result,
     parse_crlfuzz_result,
     parse_s3scanner_result,
+    s3_bucket_public_issues,
+    s3_bucket_misconfig_severity,
+    build_s3_bucket_misconfig_vuln,
 )
 from reNgine.tasks.acunetix import (
     map_acunetix_severity,
@@ -105,6 +108,7 @@ from reNgine.tasks.llm import (
 from reNgine.tasks.proxies import fetch_proxies_task
 from reNgine.tasks.waf import waf_detection, waf_bypass
 from reNgine.tasks.screenshot import screenshot
+from reNgine.tasks.performance_benchmark import performance_benchmark
 from reNgine.tasks.notifications import (
     send_notif,
     send_scan_notif,
@@ -135,7 +139,7 @@ from reNgine.tasks.crawl import (
     http_crawl, fetch_url, web_api_discovery, parse_curl_output,
 )
 from reNgine.tasks.vuln import (
-    vulnerability_scan, nuclei_scan, dalfox_xss_scan, crlfuzz_scan, s3scanner,
+    vulnerability_scan, nuclei_scan, dalfox_xss_scan, loxs_scan, crlfuzz_scan, s3scanner,
     sync_cisa_kev_catalog, sync_semgrep_rules, clean_and_validate_url,
     semgrep_scan, save_semgrep_vulnerability_finding, save_semgrep_secret_finding,
     smugglex_scan, second_order_scan, nuclei_dast_scan

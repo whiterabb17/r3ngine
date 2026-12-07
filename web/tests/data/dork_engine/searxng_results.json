@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "url": "https://example-dork.local/login",
+      "title": "Login — example-dork",
+      "content": "Employee login page discovered via metasearch",
+      "engine": "duckduckgo"
+    },
+    {
+      "url": "https://example-dork.local/admin.html",
+      "title": "Admin HTML",
+      "content": "Static admin panel",
+      "engine": "bing"
+    },
+    {
+      "url": "https://noise.invalid/page",
+      "title": "Noise",
+      "content": "Out of scope",
+      "engine": "brave"
+    }
+  ]
+}

@@ -25,7 +25,7 @@ keeps exposing every name:
   - ``subscan.py``      _SUBSCAN_DISPATCH, _STANDALONE_SUBSCAN_WORKFLOWS, SubScanWorkflow
   - ``stress.py``       StressTestWorkflow
   - ``jobs.py``         monitoring / scheduling / single-activity / retry / follow-up workflows
-  - ``recon.py``        standalone recon and URL workflows
+  - ``recon.py``        standalone recon, URL workflows, and RoutedScanWorkflow
   - ``assessment_workflow.py`` (imported directly by its users; not re-exported)
 """
 
@@ -51,7 +51,9 @@ from reNgine.temporal.workflows.stress import StressTestWorkflow
 from reNgine.temporal.workflows.jobs import (
     ApmeTaskWorkflow,
     CertificateResyncWorkflow,
+    CopilotIndexWorkflow,
     FollowupPlanWorkflow,
+    MsfAuxWorkflow,
     GeoLocalizeWorkflow,
     GoExecutorTaskWorkflow,
     HackerOneImportWorkflow,
@@ -60,6 +62,7 @@ from reNgine.temporal.workflows.jobs import (
     MonitoringWorkflow,
     ProxyFetchWorkflow,
     RecalculateApmeWorkflow,
+    SafePocWorkflow,
     ScheduledScanWorkflow,
     SingleTaskRetryWorkflow,
     StartupSyncWorkflow,
@@ -70,6 +73,7 @@ from reNgine.temporal.workflows.recon import (
     CodeScanWorkflow,
     DomainReconWorkflow,
     HostReconWorkflow,
+    RoutedScanWorkflow,
     SubdomainReconWorkflow,
     URLAuthExtractWorkflow,
     URLBypassWorkflow,

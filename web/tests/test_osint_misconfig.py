@@ -3,13 +3,15 @@
 run_command returns a 2-tuple: (return_code: int, output: str)
 """
 import json
-from unittest.mock import patch
+import shlex
+from unittest.mock import MagicMock, patch
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from startScan.models import ScanHistory, Domain
 from scanEngine.models import EngineType
+from reNgine.utils.opsec import OpSecManager
 
 
 class FakeSelf:
@@ -167,3 +169,24 @@ class TestMisconfigMapper(TestCase):
 
         from startScan.models import Dork
         self.assertEqual(Dork.objects.filter(type='misconfig_S3', url=url).count(), 1)
+
+
+class TestMisconfigMapperOpsecFlags(SimpleTestCase):
+    def test_opsec_uses_headers_flag_not_dash_h(self):
+        """misconfig-mapper rejects -H; OpSec must emit -headers instead."""
+        opsec = OpSecManager.__new__(OpSecManager)
+        opsec.settings = MagicMock(
+            enable_random_ua=True,
+            enable_waf_bypass=False,
+        )
+        opsec.get_random_ua = MagicMock(return_value='TestAgent/1.0')
+
+        cmd = opsec._apply_misconfig_mapper(
+            'misconfig-mapper -target example.local -as-domain true',
+            proxy_ip=None,
+        )
+        parts = shlex.split(cmd)
+        self.assertNotIn('-H', parts)
+        self.assertIn('-headers', parts)
+        header_val = parts[parts.index('-headers') + 1]
+        self.assertIn('User-Agent: TestAgent/1.0', header_val)

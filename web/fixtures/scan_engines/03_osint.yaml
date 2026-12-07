@@ -52,10 +52,20 @@
         misconfig: true
         domain_security:
           spoofcheck: true
+        dork_engine:
+          enabled: true
+          free_cascade: true
+          scrape_fallback: true
+          max_queries_per_scan: 120
+          providers:
+            - serper
+            - serpapi
+            - brave
+            - google_cse
+            - searxng
+            - xnldorker
         dork_engines:
-          - gofuzz
           - dorks_hunter
-          - xnldorker
       post_crawl_osint:
         metagoofil: true
         swaggerspy: true

@@ -224,9 +224,10 @@ def run_email_security_activity(ctx: dict) -> dict:
                         logger.warning('[EMAIL_SECURITY] Temporal cancellation received for scan_id=%s', scan_id)
                     return
                 except Exception as hb_err:
+                    # TimeoutError() and similar have empty str(); use !r.
                     logger.log_line(
                         "[TEMPORAL]", "HEARTBEAT_FAIL",
-                        "activity_type=email_security workflow_id=%s scan_id=%s error=%s" % (
+                        "activity_type=email_security workflow_id=%s scan_id=%s error=%r" % (
                             workflow_id, scan_id, hb_err),
                         level="warning",
                     )
@@ -260,8 +261,10 @@ def _run_email_security_sync(ctx: dict) -> dict:
     from startScan.models import ScanHistory, Subdomain
     from reNgine.tasks.email_security import (
         check_spf, check_dmarc, check_dkim, assess_spoofability,
+        dmarc_is_enforcing,
         swaks_relay_test, swaks_starttls_check,
         check_ssl_cert, SMTP_PORTS,
+        is_mail_like_hostname, resolve_mx_hosts,
     )
     from reNgine.tasks.email_verification import (
         verify_domain_mailboxes,
@@ -328,33 +331,60 @@ def _run_email_security_sync(ctx: dict) -> dict:
             logger.error('[EMAIL_SECURITY] save_vulnerability failed for %s: %s', name, exc)
 
     try:
-            # DNS checks (always run against the root domain)
+            # DNS checks (always run against the root domain).
+            # Inconclusive lookups (timeout/SERVFAIL) must NOT become "Missing"
+            # findings — that was the Azure/M365 false-positive pattern.
             spf = check_spf(domain_name)
             dmarc = check_dmarc(domain_name)
             dkim = check_dkim(domain_name)
 
-            if not spf['found']:
+            if not spf.get('lookup_ok', True):
+                logger.warning(
+                    '[EMAIL_SECURITY] SPF lookup inconclusive for %s — skipping SPF findings',
+                    domain_name,
+                )
+            elif not spf['found']:
                 _vuln('SPF Record Missing', 3,
                       'No SPF TXT record found for %s.' % domain_name)
             elif spf['weak']:
-                _vuln('SPF Weak Policy', 2,
-                      'SPF record for %s uses +all or ~all: %s' % (domain_name, spf['record']))
+                # M365/Google commonly publish ~all with DMARC p=reject/quarantine.
+                # Softfail alone is not a medium finding when DMARC is enforcing.
+                if dmarc_is_enforcing(dmarc):
+                    logger.info(
+                        '[EMAIL_SECURITY] SPF softfail for %s ignored — DMARC policy=%s',
+                        domain_name, dmarc.get('policy'),
+                    )
+                else:
+                    _vuln('SPF Weak Policy', 2,
+                          'SPF record for %s uses +all or ~all: %s' % (domain_name, spf['record']))
 
-            if not dmarc['found']:
+            if not dmarc.get('lookup_ok', True):
+                logger.warning(
+                    '[EMAIL_SECURITY] DMARC lookup inconclusive for %s — skipping DMARC findings',
+                    domain_name,
+                )
+            elif not dmarc['found']:
                 _vuln('DMARC Record Missing', 3,
                       'No DMARC record found at _dmarc.%s.' % domain_name)
             elif dmarc['policy'] == 'none':
                 _vuln('DMARC Policy Not Enforced (p=none)', 2,
                       'DMARC for %s uses p=none — monitoring only.' % domain_name)
 
-            if not dkim['found']:
+            if not dkim.get('lookup_ok', True):
+                logger.warning(
+                    '[EMAIL_SECURITY] DKIM lookup inconclusive for %s — skipping DKIM findings',
+                    domain_name,
+                )
+            elif not dkim['found']:
                 _vuln('DKIM Record Missing', 2,
                       'No DKIM record found for %s across common selectors.' % domain_name)
 
             for spoof in assess_spoofability(spf, dmarc):
                 _vuln(spoof['name'], spoof['severity'], spoof['description'])
 
-            # SMTP tool checks — only run if SMTP ports were found during port scan
+            # SMTP tool checks — only run if SMTP ports were found during port scan.
+            # Restrict probes to mail-like hostnames / MX targets so web vhosts that
+            # share an IP (www/staging/portal) do not create STARTTLS/cert noise.
             try:
                 smtp_hosts = list(
                     Subdomain.objects.filter(scan_history_id=scan_id).filter(
@@ -371,10 +401,30 @@ def _run_email_security_sync(ctx: dict) -> dict:
                     mailbox_proxy.update_scan_activity(FAILED_TASK, error_message=mailbox_error)
                 raise
 
+            mx_result = resolve_mx_hosts(domain_name)
+            mx_hosts = mx_result.get('hosts') or set()
+            if not mx_result.get('lookup_ok', True):
+                logger.warning(
+                    '[EMAIL_SECURITY] MX lookup inconclusive for %s — '
+                    'mail-label + IP fallback only',
+                    domain_name,
+                )
             checked_pairs: set = set()
             for (subdomain_name, ip_address, port) in smtp_hosts:
-                host = subdomain_name or ip_address
-                if not host:
+                # Prefer mail-like / MX hostnames. Web vhosts (www/staging) that
+                # share SMTP ports fall back to the IP so coverage is kept
+                # without attributing STARTTLS/cert findings to the web name.
+                if subdomain_name and is_mail_like_hostname(
+                    subdomain_name, apex=domain_name, mx_hosts=mx_hosts,
+                ):
+                    host = subdomain_name
+                elif ip_address:
+                    host = ip_address
+                else:
+                    logger.debug(
+                        '[EMAIL_SECURITY] skipping non-mail host %s:%s',
+                        subdomain_name, port,
+                    )
                     continue
                 pair = (host, port)
                 if pair in checked_pairs:
@@ -390,10 +440,11 @@ def _run_email_security_sync(ctx: dict) -> dict:
                     _vuln('SMTP Open Relay', 4,
                           'SMTP server at %s:%s accepted a relay attempt.' % (host, port), host_url)
 
-                # Ports 25/587 use opportunistic TLS (STARTTLS) — flag if missing
+                # Ports 25/587 use opportunistic TLS (STARTTLS) — flag only when
+                # EHLO succeeded but STARTTLS was not advertised (not connect fail).
                 if port in (25, 587):
                     tls = swaks_starttls_check(host, port)
-                    if not tls['starttls_supported']:
+                    if tls.get('ehlo_ok') and not tls.get('starttls_supported'):
                         _vuln('STARTTLS Not Supported', 3,
                               'SMTP at %s:%s did not advertise STARTTLS.' % (host, port), host_url)
 

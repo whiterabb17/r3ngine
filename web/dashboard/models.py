@@ -316,3 +316,56 @@ class LeakSearchAPIKey(models.Model):
 
 	def __str__(self):
 		return f"LeakSearch API Key ({self.key[:8]}...)"
+
+
+class SerperAPIKey(models.Model):
+	"""Optional Serper.dev key for the custom dork engine (paid upgrade)."""
+	id = models.AutoField(primary_key=True)
+	key = models.CharField(max_length=500)
+	created_at = models.DateTimeField(auto_now_add=True)
+
+	class Meta:
+		verbose_name = 'Serper API Key'
+
+	def __str__(self):
+		return f"Serper API Key ({self.key[:8]}...)"
+
+
+class SerpApiAPIKey(models.Model):
+	"""Optional SerpApi key for the custom dork engine (paid upgrade)."""
+	id = models.AutoField(primary_key=True)
+	key = models.CharField(max_length=500)
+	created_at = models.DateTimeField(auto_now_add=True)
+
+	class Meta:
+		verbose_name = 'SerpApi API Key'
+
+	def __str__(self):
+		return f"SerpApi API Key ({self.key[:8]}...)"
+
+
+class BraveSearchAPIKey(models.Model):
+	"""Optional Brave Search API key for the custom dork engine."""
+	id = models.AutoField(primary_key=True)
+	key = models.CharField(max_length=500)
+	created_at = models.DateTimeField(auto_now_add=True)
+
+	class Meta:
+		verbose_name = 'Brave Search API Key'
+
+	def __str__(self):
+		return f"Brave Search API Key ({self.key[:8]}...)"
+
+
+class GoogleCustomSearchCredential(models.Model):
+	"""Legacy Google CSE credentials (existing customers only; sunset 2027)."""
+	id = models.AutoField(primary_key=True)
+	key = models.CharField(max_length=500)
+	cx = models.CharField(max_length=500, help_text='Programmable Search Engine ID')
+	created_at = models.DateTimeField(auto_now_add=True)
+
+	class Meta:
+		verbose_name = 'Google Custom Search Credential'
+
+	def __str__(self):
+		return f"Google CSE ({self.cx[:12]}...)"

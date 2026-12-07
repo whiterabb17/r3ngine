@@ -1,0 +1,19 @@
+{
+  "organic_results": [
+    {
+      "link": "https://example-dork.local/wp-login.php",
+      "title": "WordPress Login",
+      "snippet": "Powered by WordPress"
+    },
+    {
+      "link": "https://example-dork.local/.env",
+      "title": "Environment file",
+      "snippet": "APP_KEY=secret"
+    },
+    {
+      "link": "https://other-host.test/leak",
+      "title": "Other host",
+      "snippet": "Out of scope"
+    }
+  ]
+}

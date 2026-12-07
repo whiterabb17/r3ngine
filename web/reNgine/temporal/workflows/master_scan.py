@@ -26,6 +26,7 @@ from typing import Any, Dict
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError, ChildWorkflowError
+from temporalio.workflow import ParentClosePolicy
 
 from reNgine.temporal.workflows._common import (
     _RETRY_INTERNAL,
@@ -425,8 +426,9 @@ class MasterScanWorkflow:
 
             await self._check_paused()
             # ------------------------------------------------------------------
-            # TIER 3: URL Fetching + Screenshot (parallel — both depend only on
-            # Tier 2 http_crawl; screenshot does NOT depend on fetch_url output)
+            # TIER 3: URL Fetching + Screenshot + Performance Benchmark
+            # (parallel — all depend only on Tier 2 http_crawl; screenshot /
+            # performance_benchmark do NOT depend on fetch_url output)
             # ------------------------------------------------------------------
             tier3_futures = []
             if "fetch_url" in tasks:
@@ -447,6 +449,17 @@ class MasterScanWorkflow:
                         ctx,
                         start_to_close_timeout=timedelta(hours=1),
                         heartbeat_timeout=timedelta(minutes=5),
+                        retry_policy=_RETRY_NETWORK_SCAN,
+                        task_queue="python-orchestrator-queue"
+                    ))
+                )
+            if "performance_benchmark" in tasks and workflow.patched("add-performance-benchmark"):
+                tier3_futures.append(
+                    _isolated_tool("RunPerformanceBenchmarkActivity", workflow.execute_activity(
+                        "RunPerformanceBenchmarkActivity",
+                        ctx,
+                        start_to_close_timeout=timedelta(hours=8),
+                        heartbeat_timeout=timedelta(minutes=10),
                         retry_policy=_RETRY_NETWORK_SCAN,
                         task_queue="python-orchestrator-queue"
                     ))
@@ -876,6 +889,24 @@ class MasterScanWorkflow:
                         retry_policy=_RETRY_INTERNAL,
                         task_queue="python-orchestrator-queue"
                     )
+                    # Fire-and-forget child: index into Assessment Copilot without
+                    # holding MasterScan open (ABANDON when parent completes).
+                    try:
+                        scan_id = ctx.get('scan_history_id')
+                        if scan_id:
+                            await workflow.start_child_workflow(
+                                "CopilotIndexWorkflow",
+                                int(scan_id),
+                                id=f"copilot-index-{scan_id}",
+                                task_queue="python-orchestrator-queue",
+                                parent_close_policy=ParentClosePolicy.ABANDON,
+                            )
+                    except Exception as idx_e:
+                        workflow.logger.warning(
+                            "CopilotIndexWorkflow start skipped for scan_id=%s: %s",
+                            ctx.get('scan_history_id'),
+                            idx_e,
+                        )
                     workflow.logger.info(
                         "MasterScanWorkflow COMPLETE for scan_id=%s", ctx.get('scan_history_id')
                     )
@@ -1187,164 +1218,267 @@ class NucleiPlannerWorkflow:
                         ctx.get('scan_history_id'), str(_nuclei_err),
                     )
 
-        try:
-            if vuln_config.get('run_crlfuzz', False):
+        # Stage 2: each tool is isolated so one failure does not skip the rest.
+        # The activity already wrote FAILED_TASK via _run_task; we log and continue
+        # so MarkVulnerabilityScanCompleteActivity still runs below.
+        # retry_policy must be an explicit keyword on execute_activity (not only
+        # buried in **kwargs) so the static WorkflowRetryPolicyTest can see it.
+        async def _stage2_activity(activity_name: str, *args, retry_policy=None, **kwargs) -> None:
+            try:
                 await workflow.execute_activity(
-                    "RunCRLFuzzActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=4),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
+                    activity_name, *args, retry_policy=retry_policy, **kwargs
+                )
+            except Exception as _stage2_exc:
+                workflow.logger.error(
+                    "NucleiPlannerWorkflow Stage 2 %s failed for scan_id=%s (non-fatal): %s",
+                    activity_name, ctx.get('scan_history_id'), str(_stage2_exc),
                 )
 
-            if vuln_config.get('run_dalfox', False):
-                await workflow.execute_activity(
-                    "RunDalfoxActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=4),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        if vuln_config.get('run_crlfuzz', False):
+            await _stage2_activity(
+                "RunCRLFuzzActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=4),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            if vuln_config.get('run_s3scanner', True):
-                await workflow.execute_activity(
-                    "RunS3ScannerActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        if vuln_config.get('run_dalfox', False):
+            await _stage2_activity(
+                "RunDalfoxActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=4),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            if vuln_config.get('run_smugglex', False):
-                await workflow.execute_activity(
-                    "RunSmugglexActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        if vuln_config.get('run_loxs', False):
+            await _stage2_activity(
+                "RunLoxsActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=4),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            if vuln_config.get('run_second_order', False):
-                await workflow.execute_activity(
-                    "RunSecondOrderActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        if vuln_config.get('run_s3scanner', True):
+            await _stage2_activity(
+                "RunS3ScannerActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            if vuln_config.get('run_nuclei_dast', False):
-                await workflow.execute_activity(
-                    "RunNucleiDASTActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=4),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        if vuln_config.get('run_smugglex', False):
+            await _stage2_activity(
+                "RunSmugglexActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            # --- Stage 2: Additional scanners ---
-            if vuln_config.get('run_acunetix', False):
-                await workflow.execute_activity(
-                    "RunAcunetixActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=4),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        if vuln_config.get('run_second_order', False):
+            await _stage2_activity(
+                "RunSecondOrderActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            cpanel_cfg = vuln_config.get('cpanel_scanner', {})
-            if cpanel_cfg.get('run_cpanel2shell', True):
-                await workflow.execute_activity(
-                    "RunCpanelScanActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        if vuln_config.get('run_nuclei_dast', False):
+            await _stage2_activity(
+                "RunNucleiDASTActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=4),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            if vuln_config.get('run_wpscan', True):
-                await workflow.execute_activity(
-                    "RunWpscanActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        # --- Stage 2: Additional scanners ---
+        if vuln_config.get('run_acunetix', False):
+            await _stage2_activity(
+                "RunAcunetixActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=4),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            react_cfg = vuln_config.get('react_scanner', {})
-            if react_cfg.get('run_react2shell', True):
-                await workflow.execute_activity(
-                    "RunReact2ShellActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        cpanel_cfg = vuln_config.get('cpanel_scanner', {})
+        if cpanel_cfg.get('run_cpanel2shell', True):
+            await _stage2_activity(
+                "RunCpanelScanActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            # vulnerability_scan.run_semgrep is what the engine editor writes; the
-            # top-level leaks_and_secrets.run_semgrep is the older spelling.
-            leaks_config = yaml_config.get('leaks_and_secrets') or {}
-            if vuln_config.get('run_semgrep', leaks_config.get('run_semgrep', True)):
-                await workflow.execute_activity(
-                    "RunSemgrepActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        if vuln_config.get('run_wpscan', True):
+            await _stage2_activity(
+                "RunWpscanActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            if vuln_config.get('run_vigolium', True):
-                await workflow.execute_activity(
-                    "RunVigoliumScanActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=12),
-                    heartbeat_timeout=timedelta(minutes=10),
-                    retry_policy=_RETRY_LONG_SCAN,
-                    task_queue="python-orchestrator-queue"
-                )
+        react_cfg = vuln_config.get('react_scanner', {})
+        if react_cfg.get('run_react2shell', True):
+            await _stage2_activity(
+                "RunReact2ShellActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            if vuln_config.get('run_wptaint_scan', True):
-                await workflow.execute_activity(
-                    "RunWPTaintScanActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_SCANNER,
-                    task_queue="python-orchestrator-queue"
-                )
+        php_cfg = vuln_config.get('php_scanner', {})
+        if php_cfg.get('run_php2shell', True):
+            await _stage2_activity(
+                "RunPhp2ShellActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-            # --- Post-scan processing: dedup + OpenAPI extraction + GraphQL dispatch ---
-            # Runs after all Tier 6 tools so it can act on Vigolium/Nuclei findings.
-            # Controlled by vulnerability_scan.run_post_scan_processing (default True).
-            if vuln_config.get('run_post_scan_processing', True):
-                await workflow.execute_activity(
-                    "PostScanProcessingActivity",
-                    ctx,
-                    start_to_close_timeout=timedelta(hours=2),
-                    heartbeat_timeout=timedelta(minutes=5),
-                    retry_policy=_RETRY_INTERNAL,
-                    task_queue="python-orchestrator-queue",
-                )
+        node_cfg = vuln_config.get('node_scanner', {})
+        if node_cfg.get('run_node2shell', True):
+            await _stage2_activity(
+                "RunNode2ShellActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
 
-        except Exception as _stage2_exc:
-            # A Stage 2 tool failed. The individual activity already wrote FAILED_TASK
-            # to its ScanActivity row via _run_task. Log and fall through so
-            # MarkVulnerabilityScanCompleteActivity always runs below — this prevents
-            # vulnerability_scan from being permanently stuck as INITIATED_TASK.
-            workflow.logger.error(
-                "NucleiPlannerWorkflow Stage 2 tool failed for scan_id=%s (non-fatal): %s",
-                ctx.get('scan_history_id'), str(_stage2_exc),
+        django_cfg = vuln_config.get('django_scanner', {})
+        if django_cfg.get('run_django4shell', True):
+            await _stage2_activity(
+                "RunDjango4ShellActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
+
+        log4shell_cfg = vuln_config.get('log4shell_scanner', {})
+        if log4shell_cfg.get('run_log4shell', True):
+            await _stage2_activity(
+                "RunLog4ShellActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
+
+        spring_cfg = vuln_config.get('spring_scanner', {})
+        if spring_cfg.get('run_spring4shell', True):
+            await _stage2_activity(
+                "RunSpring4ShellActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
+
+        text_cfg = vuln_config.get('text_scanner', {})
+        if text_cfg.get('run_text4shell', True):
+            await _stage2_activity(
+                "RunText4ShellActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
+
+        java_cfg = vuln_config.get('java_scanner', {})
+        if java_cfg.get('run_java4shell', True):
+            await _stage2_activity(
+                "RunJava4ShellActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
+
+        shellshock_cfg = vuln_config.get('shellshock_scanner', {})
+        if shellshock_cfg.get('run_shellshock', True):
+            await _stage2_activity(
+                "RunShellshockActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
+
+        # vulnerability_scan.run_semgrep is what the engine editor writes; the
+        # top-level leaks_and_secrets.run_semgrep is the older spelling.
+        leaks_config = yaml_config.get('leaks_and_secrets') or {}
+        if vuln_config.get('run_semgrep', leaks_config.get('run_semgrep', True)):
+            await _stage2_activity(
+                "RunSemgrepActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
+
+        if vuln_config.get('run_vigolium', True):
+            await _stage2_activity(
+                "RunVigoliumScanActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=12),
+                heartbeat_timeout=timedelta(minutes=10),
+                retry_policy=_RETRY_LONG_SCAN,
+                task_queue="python-orchestrator-queue"
+            )
+
+        if vuln_config.get('run_wptaint_scan', True):
+            await _stage2_activity(
+                "RunWPTaintScanActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_SCANNER,
+                task_queue="python-orchestrator-queue"
+            )
+
+        # --- Post-scan processing: dedup + OpenAPI extraction + GraphQL dispatch ---
+        # Runs after all Tier 6 tools so it can act on Vigolium/Nuclei findings.
+        # Controlled by vulnerability_scan.run_post_scan_processing (default True).
+        if vuln_config.get('run_post_scan_processing', True):
+            await _stage2_activity(
+                "PostScanProcessingActivity",
+                ctx,
+                start_to_close_timeout=timedelta(hours=2),
+                heartbeat_timeout=timedelta(minutes=5),
+                retry_policy=_RETRY_INTERNAL,
+                task_queue="python-orchestrator-queue",
             )
 
         # Write a ScanActivity(name='vulnerability_scan', status=SUCCESS) so that

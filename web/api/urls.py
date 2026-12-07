@@ -115,6 +115,7 @@ router.register(r'hardwareProfiles', HardwareProfileViewSet, basename='hardware-
 router.register(r'scanProfiles', ScanProfileViewSet, basename='scan-profiles')
 
 router.register(r'screenshots', ScreenshotViewSet, basename='screenshots')
+router.register(r'performanceBenchmarks', PerformanceBenchmarkViewSet, basename='performance-benchmarks')
 router.register(r'osintStaging', OsintStagingViewSet, basename='osint-staging')
 router.register(r'scheduledScans', ScheduledScanViewSet, basename='scheduled-scans')
 router.register(r'subscans', SubScanViewSet, basename='subscans')
@@ -126,6 +127,7 @@ router.register(r'workers', ScanWorkerViewSet, basename='workers')
 
 urlpatterns = [
     path('mcp/', include('mcp.urls')),
+    path('copilot/', include('copilot.urls')),
     re_path(r'^', include(router.urls)),
     path('settings/workers/heartbeat/', WorkerHeartbeatAPIView.as_view(), name='worker_heartbeat'),
     path(
@@ -390,6 +392,10 @@ urlpatterns = [
         'action/vulnerability/delete/',
         DeleteVulnerability.as_view(),
         name='delete_vulnerability'),
+    path(
+        'action/vulnerability/clear_accepted_risk/',
+        ClearAcceptedRiskVulnerabilities.as_view(),
+        name='clear_accepted_risk_vulnerabilities'),
     path(
         'action/rows/delete/',
         DeleteMultipleRows.as_view(),

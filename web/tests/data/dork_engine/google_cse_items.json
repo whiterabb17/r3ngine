@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "link": "https://example-dork.local/config.bak",
+      "title": "Backup config",
+      "snippet": "database password in backup"
+    },
+    {
+      "link": "https://example-dork.local/.git/config",
+      "title": "Git config",
+      "snippet": "repository configuration"
+    },
+    {
+      "link": "https://cdn.unrelated.net/asset.js",
+      "title": "CDN asset",
+      "snippet": "Out of scope"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "web": {
+    "results": [
+      {
+        "url": "https://example-dork.local/dashboard",
+        "title": "Dashboard Home",
+        "description": "Operations dashboard for example-dork.local"
+      },
+      {
+        "url": "https://example-dork.local/api/v1/health",
+        "title": "Health endpoint",
+        "description": "API health check"
+      },
+      {
+        "url": "https://unrelated.tld/page",
+        "title": "Noise",
+        "description": "Out of scope result"
+      }
+    ]
+  }
+}

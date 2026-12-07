@@ -2,7 +2,16 @@
 
 ## Overview
 
-The `MasterScanWorkflow` is the primary scan orchestration workflow. It executes a complete reconnaissance and vulnerability assessment pipeline in 7 sequential tiers. Within each tier, compatible tasks run in parallel using `asyncio.gather()`.
+The `MasterScanWorkflow` is the primary scan orchestration workflow for **domain** targets. It executes a complete reconnaissance and vulnerability assessment pipeline in 7 sequential tiers. Within each tier, compatible tasks run in parallel using `asyncio.gather()`.
+
+Start Scan (`initiate_scan_temporal`) resolves `Domain.target_type` through [`reNgine/target_router.py`](../web/reNgine/target_router.py):
+
+- `domain` → `MasterScanWorkflow` (this document)
+- all other types (`ip`/`host`, `cidr`, `url`, `email`, …) → `RoutedScanWorkflow`, which runs the typed child workflow then finalizes via `SendScanNotificationActivity`
+
+Legacy rows still marked `target_type=domain` but named as an IP/CIDR are re-inferred at scan start.
+
+Typed routes run a fixed child pipeline (`HostReconWorkflow`, `UserHuntWorkflow`, etc.) and do not execute the selected engine's full MasterScan task list. Resume/recovery for those scans restarts `RoutedScanWorkflow`, not `MasterScanWorkflow`.
 
 ---
 
@@ -236,10 +245,19 @@ Child workflow that orchestrates the full vulnerability scanning pipeline. Spawn
 | 4 | S3Scanner | `run_s3scanner: true` |
 | 5 | Acunetix | `run_acunetix: true` |
 | 6 | CPanel Scanner | `cpanel_scanner.run_cpanel2shell: true` |
-| 7 | WPScan | `run_wpscan: true` |
+| 7 | WPScan | `run_wpscan: true` — persists installed/latest/`fixed_in` into `extracted_results` + `agent_enrichment.version_guidance` |
 | 8 | React2Shell | `react_scanner.run_react2shell: true` |
-| 9 | Semgrep | `leaks_and_secrets.run_semgrep: true` |
-| 10 | Vigolium | `run_vigolium: true` |
+| 9 | PHP2Shell | `php_scanner.run_php2shell: true` |
+| 10 | Node2Shell | `node_scanner.run_node2shell: true` |
+| 11 | Django4Shell | `django_scanner.run_django4shell: true` — unauth heuristics only (CVE-2026-124827) |
+| 12 | Log4Shell | `log4shell_scanner.run_log4shell: true` — focused Nuclei Log4j/OAST |
+| 13 | Spring4Shell | `spring_scanner.run_spring4shell: true` — focused Nuclei |
+| 14 | Text4Shell | `text_scanner.run_text4shell: true` — focused Nuclei Commons Text |
+| 15 | Java4Shell | `java_scanner.run_java4shell: true` — passive fingerprint / Basic-auth reachability (no crash trigger) |
+| 16 | Shellshock | `shellshock_scanner.run_shellshock: true` — focused Nuclei CGI/bash |
+| 17 | Semgrep | `leaks_and_secrets.run_semgrep: true` / `run_semgrep: true` |
+| 18 | Vigolium | `run_vigolium: true` |
+| 19 | WPTaint | `run_wptaint_scan: true` — after WPScan; downloads the **installed** plugin zip from wordpress.org when known (fallback latest), then stamps WPScan version guidance onto taint findings |
 
 Nuclei runs **per-severity** — one activity execution per severity level in `yaml_configuration.vulnerability_scan.nuclei.severity`.
 

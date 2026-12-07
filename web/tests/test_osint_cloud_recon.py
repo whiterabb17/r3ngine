@@ -35,12 +35,32 @@ class TestCloudRecon(TestCase):
 
         run_msftrecon(FakeSelf(), 'example-test.local', self.scan, '/tmp/test_results')
 
+        # Command is a shell string; proxy wrapping is left to run_command.
+        cmd = mock_run.call_args.args[0] if mock_run.call_args.args else mock_run.call_args[0][0]
+        self.assertIsInstance(cmd, str)
+        self.assertIn('msftrecon.py', cmd)
+        self.assertNotIn('proxychains4 -q', cmd)
+
         from startScan.models import Subdomain
         names = list(
             Subdomain.objects.filter(scan_history=self.scan).values_list('name', flat=True)
         )
         self.assertIn('mail.example-test.local', names)
         self.assertIn('login.example-test.local', names)
+
+    @patch('reNgine.osint.cloud_recon.run_command')
+    def test_run_msftrecon_handles_tool_error_json(self, mock_run):
+        from reNgine.osint.cloud_recon import run_msftrecon
+
+        mock_run.return_value = (1, json.dumps({'error': 'Unable to execute request. Wrong domain'}))
+
+        class FakeSelf:
+            scan = self.scan
+
+        run_msftrecon(FakeSelf(), 'example-test.local', self.scan, '/tmp/test_results')
+
+        from startScan.models import Subdomain
+        self.assertEqual(Subdomain.objects.filter(scan_history=self.scan).count(), 0)
 
     @patch('reNgine.osint.cloud_recon.run_command')
     def test_run_msftrecon_handles_empty_output(self, mock_run):

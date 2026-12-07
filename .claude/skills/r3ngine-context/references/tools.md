@@ -72,7 +72,7 @@ Tools compiled into the Docker image and invoked via Temporal activities (Python
 | **ffuf** | Fast web fuzzer — directories, parameters, vhosts | [ffuf/ffuf](https://github.com/ffuf/ffuf) |
 | **dirsearch** | Web path discovery (Python) | pip (pipx-isolated) |
 | **feroxbuster** v2.11.0 | Recursive web content discovery (Rust) | [epi052/feroxbuster](https://github.com/epi052/feroxbuster) |
-| **GooFuzz** v1.2.6 | Google-dork based fuzzer | [m3n0sd0n4ld/GooFuzz](https://github.com/m3n0sd0n4ld/GooFuzz) |
+| **r3ngine dork engine** | Free SearXNG + xnldorker cascade; optional Serper/SerpApi/Brave | `reNgine.osint.dork_engine` |
 
 ---
 
@@ -146,7 +146,7 @@ Tools compiled into the Docker image and invoked via Temporal activities (Python
 | Tool | Description | Source |
 |------|-------------|--------|
 | **tlsx** | TLS certificate and configuration scanner | [projectdiscovery/tlsx](https://github.com/projectdiscovery/tlsx) |
-| **testssl.sh** | Comprehensive TLS/SSL testing script | [drwetter/testssl.sh](https://github.com/drwetter/testssl.sh) |
+| **testssl.sh** | Comprehensive TLS/SSL testing script | [testssl/testssl.sh](https://github.com/testssl/testssl.sh) |
 | **sslscan** | SSL/TLS cipher and certificate scanner | system package |
 | **ssh-audit** | SSH server configuration auditor | pipx |
 
@@ -209,6 +209,8 @@ Tools compiled into the Docker image and invoked via Temporal activities (Python
 |------|-------------|--------|
 | **cpanel2shell-scanner** | cPanel shell upload scanner | [assetnote/cpanel2shell-scanner](https://github.com/assetnote/cpanel2shell-scanner) |
 | **react2shell-scanner** | React shell upload detection | [assetnote/react2shell-scanner](https://github.com/assetnote/react2shell-scanner) |
+| **php2shell-scanner** | De-fanged PHP2Shell detection (CVE-2026-109618 / CVE-2026-109619) | [assetnote/php2shell-scanner](https://github.com/assetnote/php2shell-scanner) |
+| **node2shell-scanner** | De-fanged Node2Shell detection (CVE-2026-111497) | [assetnote/node2shell-scanner](https://github.com/assetnote/node2shell-scanner) |
 | **acunetix-python** | Acunetix API integration | [WazeHell/acunetix-python](https://github.com/WazeHell/acunetix-python) |
 
 ---

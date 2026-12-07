@@ -18,13 +18,20 @@ from reNgine.tasks.parsers import (
 	parse_nuclei_result,
 	parse_dalfox_result,
 	parse_crlfuzz_result,
+	parse_loxs_result,
 	parse_s3scanner_result,
+	s3_bucket_public_issues,
+	build_s3_bucket_misconfig_vuln,
 )
 from reNgine.tasks.llm import get_vulnerability_gpt_report, add_gpt_description_db
 from reNgine.tasks.crawl import parse_curl_output
 from reNgine.tasks.notifications import send_hackerone_report
 from reNgine.tasks.acunetix import acunetix_scan
-from reNgine.tasks.vulnerability import cpanel_scan, react2shell_scan
+from reNgine.tasks.vulnerability import (
+	cpanel_scan, react2shell_scan, php2shell_scan, node2shell_scan,
+	django4shell_scan, log4shell_scan, spring4shell_scan, text4shell_scan,
+	java4shell_scan, shellshock_scan,
+)
 from reNgine.tasks.wpscan import wpscan_scan
 from reNgine.nuclei_batch_utils import build_tag_batches
 from startScan.models import *
@@ -39,6 +46,22 @@ def _nuclei_line_is_proxy_dead(line) -> bool:
 		return False
 	cleaned = remove_ansi_escape_sequences(line).lower()
 	return NUCLEI_PROXY_DEAD_MARKER in cleaned
+
+
+def _nuclei_line_is_hang_kill(line) -> bool:
+	"""Return True when go-executor killed nuclei for stall / hang-monitor dump."""
+	if not isinstance(line, str):
+		return False
+	cleaned = remove_ansi_escape_sequences(line)
+	return NUCLEI_HANG_KILL_MARKER in cleaned
+
+
+def _nuclei_line_is_timeout_kill(line) -> bool:
+	"""Return True when go-executor hit the wall-clock timeout_seconds kill."""
+	if not isinstance(line, str):
+		return False
+	cleaned = remove_ansi_escape_sequences(line)
+	return NUCLEI_TIMEOUT_KILL_MARKER in cleaned
 
 
 def _refresh_nuclei_proxy_file(proxies_file_path: str) -> bool:
@@ -67,6 +90,7 @@ def _resolve_scoped_http_targets(self, urls, ctx):
 	"""Resolve HTTP targets, preferring explicit urls then subdomain-scoped DB URLs.
 
 	Subscans must never fall back to the apex domain when a subdomain is in ctx.
+	Uses resolve_target_http_url so HTTP-only hosts get an ``http://`` prefix.
 	"""
 	if urls:
 		return list(urls)
@@ -78,41 +102,67 @@ def _resolve_scoped_http_targets(self, urls, ctx):
 		(getattr(subdomain, 'name', None) or '').strip()
 		or (ctx.get('subdomain_name') or '').strip()
 	)
-	http_url = (ctx.get('subdomain_http_url') or '').strip()
-	if http_url:
-		return [http_url]
-	if name:
-		return [f'https://{name}']
+	scan_id = getattr(self, 'scan_id', None) or ctx.get('scan_history_id')
+	resolved = resolve_target_http_url(
+		name,
+		preferred_url=(ctx.get('subdomain_http_url') or '').strip() or None,
+		subdomain=subdomain,
+		ctx=ctx,
+		scan_id=scan_id,
+	)
+	if resolved:
+		return [resolved]
 	domain = getattr(self, 'domain', None)
 	if domain and getattr(domain, 'name', None):
-		return [f'https://{domain.name}']
+		return [
+			resolve_target_http_url(domain.name, ctx=ctx, scan_id=scan_id)
+			or f'https://{domain.name}'
+		]
 	return []
 
 
 # Merged second-order config — covers takeover, CDN, JS, parameter, and title detection.
 # Written to disk before each scan run so we never depend on a GitHub download.
+# Shape must match mhmdiaa/second-order Configuration:
+#   LogNon200Queries / LogQueries -> map[tag]attribute (NOT CSS-selector arrays)
+#   LogInline -> []string of tags
 _SECOND_ORDER_MERGED_CONFIG: dict = {
     # Non-200 external URLs — primary takeover/hijacking signal (HIGH severity)
-    "LogNon200Queries": [
-        "img[src]", "script[src]", "link[href]", "form[action]",
-        "iframe[src]", "a[href]", "object[data]", "source[src]",
-        "frame[src]", "embed[src]", "area[href]", "base[href]",
-    ],
+    "LogNon200Queries": {
+        "img": "src",
+        "script": "src",
+        "link": "href",
+        "form": "action",
+        "iframe": "src",
+        "a": "href",
+        "object": "data",
+        "source": "src",
+        "frame": "src",
+        "embed": "src",
+        "area": "href",
+        "base": "href",
+        "svg": "src",
+    },
     # All external attribute references — recon / SSRF vector discovery (INFO)
-    "LogQueries": [
-        "img[src]", "script[src]", "link[href]", "form[action]",
-        "input[name]", "input[value]", "meta[content]", "meta[name]",
-        "iframe[src]", "a[href]", "object[data]", "source[src]",
-        "frame[src]", "embed[src]", "area[href]", "base[href]",
-    ],
+    # One attribute per tag (Go map[string]string); prefer name/content for forms/meta.
+    "LogQueries": {
+        "img": "src",
+        "script": "src",
+        "link": "href",
+        "form": "action",
+        "input": "name",
+        "meta": "content",
+        "iframe": "src",
+        "a": "href",
+        "object": "data",
+        "source": "src",
+        "frame": "src",
+        "embed": "src",
+        "area": "href",
+        "base": "href",
+    },
     # Inline content — JS and title analysis (INFO)
     "LogInline": ["script", "title", "noscript", "style"],
-    "Headers": {
-        "User-Agent": (
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        )
-    },
 }
 
 def vulnerability_scan(self, urls=[], ctx={}, description=None):
@@ -129,7 +179,12 @@ def vulnerability_scan(self, urls=[], ctx={}, description=None):
 	# Note: vulnerability_scan is bypassed by RunVulnerabilityScanActivity in Temporal.
 	# This path handles any direct calls by dispatching each scanner sequentially.
 	vuln_config = config.get(VULNERABILITY_SCAN) or {}
-	from reNgine.definitions import RUN_NUCLEI, RUN_CRLFUZZ, RUN_DALFOX, RUN_S3SCANNER, RUN_ACUNETIX, RUN_WPSCAN, RUN_CPANEL2SHELL, RUN_REACT2SHELL
+	from reNgine.definitions import (
+		RUN_NUCLEI, RUN_CRLFUZZ, RUN_DALFOX, RUN_LOXS, RUN_S3SCANNER, RUN_ACUNETIX, RUN_WPSCAN,
+		RUN_CPANEL2SHELL, RUN_REACT2SHELL, RUN_PHP2SHELL, RUN_NODE2SHELL,
+		RUN_DJANGO4SHELL, RUN_LOG4SHELL, RUN_SPRING4SHELL, RUN_TEXT4SHELL,
+		RUN_JAVA4SHELL, RUN_SHELLSHOCK,
+	)
 
 	if vuln_config.get(RUN_NUCLEI, True):
 		nuclei_scan(self, urls=urls, ctx=ctx, description='Nuclei Scan')
@@ -137,6 +192,8 @@ def vulnerability_scan(self, urls=[], ctx={}, description=None):
 		crlfuzz_scan(self, urls=urls, ctx=ctx, description='CRLFuzz Scan')
 	if vuln_config.get(RUN_DALFOX, False):
 		dalfox_xss_scan(self, urls=urls, ctx=ctx, description='Dalfox XSS Scan')
+	if vuln_config.get(RUN_LOXS, False):
+		loxs_scan(self, urls=urls, ctx=ctx, description='Loxs Scan')
 	if vuln_config.get(RUN_S3SCANNER, True):
 		s3scanner(self, ctx=ctx, description='S3 Bucket Scanner')
 	if vuln_config.get(RUN_ACUNETIX, False):
@@ -152,6 +209,30 @@ def vulnerability_scan(self, urls=[], ctx={}, description=None):
 	react_cfg = vuln_config.get('react_scanner', {})
 	if react_cfg.get(RUN_REACT2SHELL, True):
 		react2shell_scan(self, ctx=ctx, description='React Vulnerability Scan')
+	php_cfg = vuln_config.get('php_scanner', {})
+	if php_cfg.get(RUN_PHP2SHELL, True):
+		php2shell_scan(self, ctx=ctx, description='PHP2Shell Vulnerability Scan')
+	node_cfg = vuln_config.get('node_scanner', {})
+	if node_cfg.get(RUN_NODE2SHELL, True):
+		node2shell_scan(self, ctx=ctx, description='Node2Shell Vulnerability Scan')
+	django_cfg = vuln_config.get('django_scanner', {})
+	if django_cfg.get(RUN_DJANGO4SHELL, True):
+		django4shell_scan(self, ctx=ctx, description='Django4Shell Heuristic Scan')
+	log4shell_cfg = vuln_config.get('log4shell_scanner', {})
+	if log4shell_cfg.get(RUN_LOG4SHELL, True):
+		log4shell_scan(self, ctx=ctx, description='Log4Shell Vulnerability Scan')
+	spring_cfg = vuln_config.get('spring_scanner', {})
+	if spring_cfg.get(RUN_SPRING4SHELL, True):
+		spring4shell_scan(self, ctx=ctx, description='Spring4Shell Vulnerability Scan')
+	text_cfg = vuln_config.get('text_scanner', {})
+	if text_cfg.get(RUN_TEXT4SHELL, True):
+		text4shell_scan(self, ctx=ctx, description='Text4Shell Vulnerability Scan')
+	java_cfg = vuln_config.get('java_scanner', {})
+	if java_cfg.get(RUN_JAVA4SHELL, True):
+		java4shell_scan(self, ctx=ctx, description='Java4Shell Passive Scan')
+	shellshock_cfg = vuln_config.get('shellshock_scanner', {})
+	if shellshock_cfg.get(RUN_SHELLSHOCK, True):
+		shellshock_scan(self, ctx=ctx, description='Shellshock Vulnerability Scan')
 	semgrep_scan(self, ctx=ctx, mode='vulnerability', description='Semgrep Vulnerability Scan')
 	
 	if vuln_config.get('run_smugglex', True):
@@ -443,12 +524,15 @@ def nuclei_scan(self, urls=[], ctx={}, description=None, prepare_only=False, par
 
 	import json
 	proxy_dead_skip = False
-	for attempt in range(1, NUCLEI_PROXY_DEAD_MAX_ATTEMPTS + 1):
+	hang_skip = False
+	timeout_skip = False
+	proxy_attempts = 0
+	hang_attempts = 0
+	attempt = 0
+	# Independent hang / proxy-dead budgets — do not share one combined loop cap.
+	while True:
+		attempt += 1
 		if attempt > 1:
-			logger.warning(
-				'[NUCLEI] PROXY DEAD RETRY | scan_id=%s attempt=%d/%d — refreshing proxies',
-				self.scan_id, attempt, NUCLEI_PROXY_DEAD_MAX_ATTEMPTS,
-			)
 			if proxies_file_path:
 				# Prefer a fresh write from the configured pool. If the pool was
 				# emptied or unavailable, keep the existing file so transient
@@ -464,7 +548,7 @@ def nuclei_scan(self, urls=[], ctx={}, description=None, prepare_only=False, par
 						results = []
 						break
 					logger.warning(
-						'[NUCLEI] PROXY DEAD RETRY | scan_id=%s — pool empty, '
+						'[NUCLEI] RETRY | scan_id=%s — pool empty, '
 						'reusing existing proxy file',
 						self.scan_id,
 					)
@@ -489,8 +573,13 @@ def nuclei_scan(self, urls=[], ctx={}, description=None, prepare_only=False, par
 
 		results = []
 		proxy_dead = False
+		hang_killed = False
+		timeout_killed = False
+		# Per-scan CWD so hang-monitor dumps land under results_dir and the
+		# go-executor dump watcher does not see another scan's dumps.
 		line_source = stream_command(
 			cmd,
+			cwd=self.results_dir,
 			history_file=self.history_file,
 			scan_id=self.scan_id,
 			activity_id=self.activity_id)
@@ -502,6 +591,20 @@ def nuclei_scan(self, urls=[], ctx={}, description=None, prepare_only=False, par
 					logger.warning(
 						'[NUCLEI] PROXY DEAD | scan_id=%s attempt=%d/%d | %s',
 						self.scan_id, attempt, NUCLEI_PROXY_DEAD_MAX_ATTEMPTS,
+						remove_ansi_escape_sequences(line),
+					)
+				elif _nuclei_line_is_hang_kill(line):
+					hang_killed = True
+					logger.warning(
+						'[NUCLEI] HANG KILL | scan_id=%s attempt=%d/%d tags=%s | %s',
+						self.scan_id, hang_attempts + 1, NUCLEI_HANG_MAX_ATTEMPTS,
+						tags or '-', remove_ansi_escape_sequences(line),
+					)
+				elif _nuclei_line_is_timeout_kill(line):
+					timeout_killed = True
+					logger.warning(
+						'[NUCLEI] TIMEOUT KILL | scan_id=%s tags=%s | %s',
+						self.scan_id, tags or '-',
 						remove_ansi_escape_sequences(line),
 					)
 				continue
@@ -630,24 +733,63 @@ def nuclei_scan(self, urls=[], ctx={}, description=None, prepare_only=False, par
 				except Exception as e:
 					logger.warning("HackerOne report send failed for vuln %s: %s", vuln.id, e)
 
-		if not proxy_dead:
+		if timeout_killed:
+			logger.warning(
+				'[NUCLEI] TIMEOUT SKIP | scan_id=%s tags=%s — wall-clock kill, not retrying',
+				self.scan_id, tags or '-',
+			)
+			timeout_skip = True
+			results = []
 			break
 
-		if attempt >= NUCLEI_PROXY_DEAD_MAX_ATTEMPTS:
+		if hang_killed:
+			hang_attempts += 1
+			if hang_attempts >= NUCLEI_HANG_MAX_ATTEMPTS:
+				logger.warning(
+					'[NUCLEI] HANG SKIP | scan_id=%s tags=%s — gave up after %d hang kills',
+					self.scan_id, tags or '-', NUCLEI_HANG_MAX_ATTEMPTS,
+				)
+				hang_skip = True
+				results = []
+				break
 			logger.warning(
-				'[NUCLEI] PROXY DEAD SKIP | scan_id=%s — gave up after %d attempts',
-				self.scan_id, NUCLEI_PROXY_DEAD_MAX_ATTEMPTS,
+				'[NUCLEI] HANG KILL RETRY | scan_id=%s tags=%s attempt=%d/%d',
+				self.scan_id, tags or '-', hang_attempts + 1, NUCLEI_HANG_MAX_ATTEMPTS,
 			)
-			proxy_dead_skip = True
-			results = []
+			continue
 
+		if proxy_dead:
+			proxy_attempts += 1
+			if proxy_attempts >= NUCLEI_PROXY_DEAD_MAX_ATTEMPTS:
+				logger.warning(
+					'[NUCLEI] PROXY DEAD SKIP | scan_id=%s — gave up after %d attempts',
+					self.scan_id, NUCLEI_PROXY_DEAD_MAX_ATTEMPTS,
+				)
+				proxy_dead_skip = True
+				results = []
+				break
+			logger.warning(
+				'[NUCLEI] PROXY DEAD RETRY | scan_id=%s attempt=%d/%d — refreshing proxies',
+				self.scan_id, proxy_attempts + 1, NUCLEI_PROXY_DEAD_MAX_ATTEMPTS,
+			)
+			continue
+
+		break
+
+	_skip_note = ''
+	if proxy_dead_skip:
+		_skip_note = ' (skipped: all proxies dead)'
+	elif hang_skip:
+		_skip_note = ' (skipped: hang watchdog)'
+	elif timeout_skip:
+		_skip_note = ' (skipped: wall-clock timeout)'
 	logger.warning(
 		'[NUCLEI] DONE | scan_id=%s severity=%s tags=%s targets=%s findings=%d elapsed=%ss%s',
 		self.scan_id, severities_str or '-', tags or '-', _target_count,
 		len(results), round(time.time() - _nuclei_started, 1),
-		' (skipped: all proxies dead)' if proxy_dead_skip else '',
+		_skip_note,
 	)
-	if not results and not proxy_dead_skip:
+	if not results and not proxy_dead_skip and not hang_skip and not timeout_skip:
 		# Distinguishes "ran and matched nothing" from "never ran" — the two were
 		# indistinguishable in the log before, which is what made nuclei look broken.
 		logger.warning(
@@ -865,6 +1007,178 @@ def dalfox_xss_scan(self, urls=[], ctx={}, description=None):
 	return results
 
 
+def loxs_scan(self, urls=[], ctx={}, description=None):
+	"""Multi-mode SCAN & REMEDIATE scan via the non-interactive loxs adapter.
+
+	Enabled modes come from vulnerability_scan.loxs.scan_*. Findings are
+	persisted without exploit payloads/commands — status + hardening only.
+	HTML reports (optional operator view) land under {results_dir}/loxs/.
+	"""
+	vuln_config = self.yaml_configuration.get(VULNERABILITY_SCAN) or {}
+	loxs_config = vuln_config.get(LOXS) or {}
+	threads = loxs_config.get(THREADS) or vuln_config.get(THREADS) or self.yaml_configuration.get(THREADS, DEFAULT_THREADS)
+	timeout = loxs_config.get(TIMEOUT, 0.5)
+	sqli_threshold = loxs_config.get('sqli_threshold', 10)
+	cookie = (loxs_config.get('cookie') or '').strip()
+	lfi_criteria = (loxs_config.get('lfi_success_criteria') or 'root:x:0:').strip()
+	payload_overrides = loxs_config.get('payloads') or {}
+
+	mode_flags = [
+		('lfi', bool(loxs_config.get('scan_lfi', False))),
+		('or', bool(loxs_config.get('scan_or', False))),
+		('sqli', bool(loxs_config.get('scan_sqli', False))),
+		('xss', bool(loxs_config.get('scan_xss', False))),
+		('crlf', bool(loxs_config.get('scan_crlf', False))),
+	]
+	enabled_modes = [m for m, on in mode_flags if on]
+	if not enabled_modes:
+		msg = 'loxs: run_loxs is on but no scan_* modes enabled'
+		logger.error(msg)
+		self.error = msg
+		return False
+
+	report_dir = os.path.join(self.results_dir, 'loxs')
+	os.makedirs(report_dir, exist_ok=True)
+
+	cli = LOXS_DEFAULT_BIN if os.path.isfile(LOXS_DEFAULT_BIN) else (
+		LOXS_CLI if os.path.isfile(LOXS_CLI) else 'loxs'
+	)
+	chrome = ''
+	for cand in ('/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'):
+		if os.path.isfile(cand):
+			chrome = cand
+			break
+
+	def _urls_for_mode(mode: str, fallback_urls: list) -> list:
+		"""Prefer gf-tagged endpoints when available; else query-string URLs."""
+		gf = (LOXS_MODE_META.get(mode) or {}).get('gf')
+		picked = []
+		if gf and getattr(self, 'scan', None):
+			try:
+				from startScan.models import EndPoint
+				qs = EndPoint.objects.filter(scan_history=self.scan).exclude(http_url__isnull=True)
+				for ep in qs.iterator():
+					patterns = (ep.matched_gf_patterns or '')
+					if gf in patterns.split(',') and ep.http_url:
+						picked.append(ep.http_url)
+			except Exception as exc:
+				logger.debug('loxs: gf filter failed for %s: %s', mode, exc)
+		if not picked:
+			picked = [u for u in (fallback_urls or []) if u and '=' in u]
+		if not picked:
+			picked = [u for u in (fallback_urls or []) if u]
+		# de-dupe preserve order
+		return list(dict.fromkeys(picked))
+
+	# Seed URL list once
+	seed_urls = [u for u in (urls or []) if u and u.strip()]
+	if not seed_urls:
+		tmp_all = f'{self.results_dir}/input_endpoints_loxs_all.txt'
+		get_http_urls(
+			is_alive=False,
+			ignore_files=False,
+			write_filepath=tmp_all,
+			ctx=ctx,
+		)
+		if os.path.isfile(tmp_all):
+			with open(tmp_all, 'r', encoding='utf-8', errors='replace') as fh:
+				seed_urls = [ln.strip() for ln in fh if ln.strip()]
+
+	results = []
+	for mode in enabled_modes:
+		mode_urls = _urls_for_mode(mode, seed_urls)
+		if not mode_urls:
+			logger.warning('loxs: no URLs for mode=%s, skipping.', mode)
+			continue
+		# Empty query values before LFI/SQLi/CRLF so probes replace values (upstream filter.sh)
+		if mode in ('lfi', 'sqli', 'crlf'):
+			from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+			normalized = []
+			for u in mode_urls:
+				parts = urlsplit(u)
+				if not parts.query:
+					normalized.append(u)
+					continue
+				params = parse_qs(parts.query, keep_blank_values=True)
+				cleaned = {k: [''] for k in params}
+				normalized.append(urlunsplit(
+					(parts.scheme, parts.netloc, parts.path, urlencode(cleaned, doseq=True), '')
+				))
+			mode_urls = list(dict.fromkeys(normalized))
+		input_path = f'{self.results_dir}/input_endpoints_loxs_{mode}.txt'
+		with open(input_path, 'w', encoding='utf-8') as fh:
+			fh.write('\n'.join(mode_urls))
+
+		cmd = f'{shlex.quote(cli)} --mode {mode} -l {shlex.quote(input_path)} --json'
+		cmd += f' --threads {int(threads)}'
+		cmd += f' --report-dir {shlex.quote(report_dir)}'
+		if mode == 'xss':
+			cmd += f' --timeout {float(timeout)}'
+		if mode == 'sqli':
+			cmd += f' --sqli-threshold {float(sqli_threshold)}'
+			if cookie:
+				cmd += f' --cookie {shlex.quote(cookie)}'
+		if mode == 'lfi':
+			cmd += f' --success-criteria {shlex.quote(lfi_criteria)}'
+		if mode != 'crlf':
+			override = (payload_overrides.get(mode) or '').strip()
+			if override:
+				cmd += f' -p {shlex.quote(override)}'
+		if chrome and mode in ('xss', 'or'):
+			cmd += f' --chrome-binary {shlex.quote(chrome)}'
+		if ctx.get('singular_tool_run') and ctx.get('extra_cli_args'):
+			from reNgine.tool_args import append_extra_cli_args
+			cmd = append_extra_cli_args(cmd, ctx.get('extra_cli_args') or [])
+
+		logger.info('loxs: running mode=%s cmd=%s', mode, cmd)
+		for line in stream_command(
+			cmd,
+			history_file=self.history_file,
+			scan_id=self.scan_id,
+			activity_id=self.activity_id,
+		):
+			if not isinstance(line, dict):
+				# try parse JSON line strings
+				if isinstance(line, str):
+					try:
+						line = json.loads(line)
+					except (TypeError, ValueError, json.JSONDecodeError):
+						continue
+				else:
+					continue
+			if not line.get('vulnerable'):
+				continue
+			vuln_data = parse_loxs_result(line)
+			http_url = vuln_data.pop('_clean_http_url', None) or sanitize_url(line.get('url') or '')
+			if not http_url:
+				continue
+			results.append(line)
+
+			subdomain_name = get_subdomain_from_url(http_url)
+			subdomain, _ = save_subdomain(subdomain_name, ctx=ctx)
+			if not subdomain:
+				continue
+			endpoint, _ = save_endpoint(
+				http_url,
+				crawl=False,
+				subdomain=subdomain,
+				ctx=ctx,
+			)
+			if endpoint:
+				http_url = endpoint.http_url
+				endpoint.save()
+
+			save_vulnerability(
+				target_domain=self.domain,
+				http_url=http_url,
+				scan_history=self.scan,
+				subscan=self.subscan,
+				**vuln_data,
+			)
+
+	return results
+
+
 def crlfuzz_scan(self, urls=[], ctx={}, description=None):
 	"""CRLF Fuzzing with CRLFuzz
 
@@ -1003,6 +1317,41 @@ def crlfuzz_scan(self, urls=[], ctx={}, description=None):
 	return results
 
 
+def _persist_s3_bucket_misconfig_finding(task, scan_history, bucket_result):
+	"""Create a Vulnerability row when s3scanner reports public ACL misconfig."""
+	issues = s3_bucket_public_issues(bucket_result)
+	vuln_data = build_s3_bucket_misconfig_vuln(bucket_result, issues=issues)
+	if not vuln_data or not scan_history:
+		return None
+
+	dedup_fields = vuln_data.pop('dedup_fields')
+	bucket_name = (bucket_result.get('name') or '').strip()
+	subdomain = None
+	if bucket_name:
+		subdomain = Subdomain.objects.filter(
+			scan_history=scan_history,
+			name=bucket_name,
+		).first()
+
+	vuln, created = save_vulnerability(
+		vuln_data,
+		scan_history=scan_history,
+		target_domain=getattr(task, 'domain', None),
+		subdomain=subdomain,
+		subscan=getattr(task, 'subscan', None),
+		dedup_fields=dedup_fields,
+	)
+	logger.info(
+		"s3scanner misconfig finding %s bucket=%s provider=%s issues=%s created=%s",
+		getattr(vuln, 'id', None),
+		bucket_name,
+		bucket_result.get('provider'),
+		','.join(issues),
+		created,
+	)
+	return vuln
+
+
 def s3scanner(self, ctx={}, description=None):
 	"""Bucket Scanner
 
@@ -1033,7 +1382,9 @@ def s3scanner(self, ctx={}, description=None):
 			if line.get('bucket', {}).get('exists', 0) == 1:
 				result = parse_s3scanner_result(line)
 				s3bucket, created = S3Bucket.objects.get_or_create(**result)
-				scan_history.buckets.add(s3bucket)
+				if scan_history:
+					scan_history.buckets.add(s3bucket)
+					_persist_s3_bucket_misconfig_finding(self, scan_history, result)
 				logger.info("s3 bucket added %s-%s-%s", result['provider'], result['name'], result['region'])
 
 
@@ -1500,8 +1851,7 @@ def smugglex_scan(self, urls=[], ctx={}, description=None):
 	"""Smugglex Scan"""
 	from reNgine.common_func import save_vulnerability, get_http_urls, sanitize_url, get_subdomain_from_url
 	from reNgine.utils.task import stream_command, run_command, save_subdomain, save_endpoint
-	from reNgine.tasks.parsers import parse_smugglex_result
-	import json
+	from reNgine.tasks.parsers import load_smugglex_findings, parse_smugglex_result
 	import os
 
 	logger.info('Smugglex scan started')
@@ -1516,7 +1866,9 @@ def smugglex_scan(self, urls=[], ctx={}, description=None):
 		logger.warning('smugglex: no endpoints to scan, skipping.')
 		return
 
-	proxy = get_random_proxy()
+	# SmuggleX only supports HTTP CONNECT proxies (http:// / https://); SOCKS
+	# schemes fail input validation before any checks run.
+	proxy = get_random_proxy(http_only=True)
 	output_json = f"{self.results_dir}/smugglex_output.json"
 	cmd = f"cat {input_path} | smugglex --json -o {output_json}"
 
@@ -1530,30 +1882,36 @@ def smugglex_scan(self, urls=[], ctx={}, description=None):
 	
 	run_command(cmd, shell=True, scan_id=self.scan_id, activity_id=self.activity_id)
 
-	if os.path.exists(output_json):
+	if not os.path.exists(output_json):
+		logger.info('smugglex: no output file at %s', output_json)
+		return
+
+	try:
+		findings = load_smugglex_findings(output_json)
+	except Exception as e:
+		logger.error("Smugglex parse error: %s", e)
+		return
+
+	saved = 0
+	for finding in findings:
 		try:
-			with open(output_json, 'r') as f:
-				for line in f:
-					if not line.strip(): continue
-					try:
-						finding = json.loads(line)
-						vuln_data = parse_smugglex_result(finding)
-						save_vulnerability(
-							target_domain=self.domain,
-							scan_history=self.scan,
-							subscan=self.subscan,
-							**vuln_data)
-					except json.JSONDecodeError:
-						pass
+			vuln_data = parse_smugglex_result(finding)
+			save_vulnerability(
+				target_domain=self.domain,
+				scan_history=self.scan,
+				subscan=self.subscan,
+				**vuln_data)
+			saved += 1
 		except Exception as e:
-			logger.error("Smugglex parse error: %s", e)
+			logger.warning("Smugglex finding skipped: %s", e)
+
+	logger.info('smugglex: saved %d vulnerable finding(s) from %s', saved, output_json)
 
 def second_order_scan(self, urls=[], ctx={}, description=None):
 	"""Second Order Scan — runs the second-order Go tool against each target URL.
 
-	Writes the embedded merged config (_SECOND_ORDER_MERGED_CONFIG) covering 5 detection
-	modes: LogNon200Queries, LogQueries (img/script/link/form/input/meta),
-	LogInline (script/title/noscript/style), and custom headers.
+	Writes the embedded merged config (_SECOND_ORDER_MERGED_CONFIG) covering
+	LogNon200Queries / LogQueries (tag→attribute maps) and LogInline (tag list).
 
 	Produces up to 3 output files per run:
 	  attributes.json               -> LogQueries  (INFO severity)

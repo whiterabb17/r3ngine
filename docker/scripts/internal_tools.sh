@@ -18,7 +18,8 @@
 #   - pipx venvs              → pipx list guard (per-container)
 #   - pip3 packages           → python3 -c "import" guard (per-container)
 #   - WPScan gem              → command -v guard (per-container)
-#   - Playwright              → [ -d ~/.cache/ms-playwright ] (per-container)
+#   - Playwright (system)     → baked in image for Aquatone/screenshots
+#   - xnldorker Playwright    → ensure_dork_engine_runtime.sh (entrypoint; tool pin)
 # =============================================================================
 
 set -euo pipefail
@@ -35,7 +36,7 @@ log_done()    { echo "[$(ts)] [internal_tools]   ↳ done."; }
 log_section "START"
 log "Deferred tool installer running (container: ${HOSTNAME:-unknown})."
 log "Per-container sections run freely; shared-volume section is serialised via flock."
-log "Note: Playwright Chromium is baked into the image (required at Django startup)."
+log "Note: system Playwright Chromium is baked into the image; xnldorker browsers are ensured at entrypoint."
 
 # =============================================================================
 # PER-CONTAINER SECTIONS — no locking needed
@@ -241,20 +242,8 @@ log "Acquiring shared-volume lock (${SHARED_LOCK})..."
         fi
     }
 
-    # GooFuzz — shell script, lives in shared volume
-    if [ ! -d /usr/src/github/goofuzz ]; then
-        log "  Installing GooFuzz..."
-        wget -q -O /tmp/GooFuzz.zip "https://github.com/m3n0sd0n4ld/GooFuzz/releases/download/1.2.6/GooFuzz.v.1.2.6.zip"
-        unzip -q /tmp/GooFuzz.zip -d /tmp/goofuzz_extract
-        mv /tmp/goofuzz_extract/GooFuzz.v.1.2.6 /usr/src/github/goofuzz
-        chmod +x /usr/src/github/goofuzz/GooFuzz
-        rm -rf /tmp/GooFuzz.zip /tmp/goofuzz_extract
-        log_done
-    else
-        log "  goofuzz already present."
-    fi
-    # Symlink is per-container — safe outside lock, but harmless here
-    ln -sf /usr/src/github/goofuzz/GooFuzz /usr/local/bin/GooFuzz 2>/dev/null || true
+    # Dorking: reNgine.osint.dork_engine (SearXNG + xnldorker). Runtime browsers
+    # for xnldorker are ensured by ensure_dork_engine_runtime.sh at entrypoint.
 
     # SpiderFoot
     if clone_repo spiderfoot https://github.com/smicallef/spiderfoot; then
@@ -277,6 +266,33 @@ log "Acquiring shared-volume lock (${SHARED_LOCK})..."
         log_done
     fi
     pip3 install -q -r /usr/src/github/react2shell-scanner/requirements.txt
+
+    # PHP2Shell scanner (Assetnote de-fanged detection for CVE-2026-109618 / CVE-2026-109619)
+    if clone_repo php2shell-scanner https://github.com/assetnote/php2shell-scanner; then
+        pip3 install -q -r /usr/src/github/php2shell-scanner/requirements.txt
+        rm -rf /usr/src/github/php2shell-scanner/.git
+        log_done
+    fi
+
+    # Node2Shell scanner (Assetnote de-fanged detection for CVE-2026-111497)
+    if clone_repo node2shell-scanner https://github.com/assetnote/node2shell-scanner; then
+        pip3 install -q -r /usr/src/github/node2shell-scanner/requirements.txt
+        rm -rf /usr/src/github/node2shell-scanner/.git
+        log_done
+    fi
+
+    # loxs — SCAN & REMEDIATE multi-mode scanner (+ non-interactive adapter)
+    if clone_repo loxs https://github.com/coffinxp/loxs; then
+        pip3 install -q -r /usr/src/github/loxs/requirements.txt
+        rm -rf /usr/src/github/loxs/.git
+        log_done
+    fi
+    if [ -f /usr/src/app/tools/loxs/loxs_cli.py ]; then
+        cp -f /usr/src/app/tools/loxs/loxs_cli.py /usr/src/github/loxs/loxs_cli.py
+        chmod +x /usr/src/github/loxs/loxs_cli.py
+        ln -sf /usr/src/github/loxs/loxs_cli.py /usr/local/bin/loxs 2>/dev/null || true
+    fi
+    pip3 install -q -r /usr/src/github/loxs/requirements.txt 2>/dev/null || true
 
     # ctfr
     if clone_repo ctfr https://github.com/UnaPibaGeek/ctfr; then
@@ -361,8 +377,11 @@ log "Acquiring shared-volume lock (${SHARED_LOCK})..."
         pip3 install -q -r /usr/src/github/CMSeeK/requirements.txt
     fi
 
-    # testssl.sh (shell script, no pip)
-    if clone_repo testssl.sh https://github.com/drwetter/testssl.sh; then
+    # testssl.sh (shell script, no pip). Upstream moved to testssl/testssl.sh;
+    # pin stable 3.2 (default branch is 3.3dev).
+    if [ ! -d /usr/src/github/testssl.sh ]; then
+        log "  Cloning testssl.sh..."
+        git clone --depth 1 --branch 3.2 https://github.com/testssl/testssl.sh.git /usr/src/github/testssl.sh 2>&1 | tail -3 | sed 's/^/    /'
         chmod +x /usr/src/github/testssl.sh/testssl.sh
         log_done
     fi

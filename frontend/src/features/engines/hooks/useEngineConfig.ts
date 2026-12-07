@@ -6,11 +6,11 @@ import type {
 } from '../types/engineConfig';
 import type { OsintConfig } from '../types/engineConfig';
 import { DEFAULT_ENGINE_CONFIG } from '../types/engineConfig';
-import type { CpanelScannerConfig, DalfoxConfig, NucleiConfig, S3ScannerConfig } from '../types/engineConfig';
+import type { CpanelScannerConfig, DalfoxConfig, LoxsConfig, NucleiConfig, S3ScannerConfig } from '../types/engineConfig';
 import type { BatchingConfig } from '../types/engineConfig';
 import {
   CPANEL_DEFAULT_USER_WORDLIST, DEFAULT_ACUNETIX_CONFIG, DEFAULT_BATCHING_CONFIG, DEFAULT_DALFOX_CONFIG,
-  S3SCANNER_DEFAULT_PROVIDERS,
+  DEFAULT_LOXS_CONFIG, S3SCANNER_DEFAULT_PROVIDERS,
 } from '../types/engineConfig';
 
 /**
@@ -102,6 +102,18 @@ export const FORM_OWNED_KEYS: Readonly<Record<SectionKey | keyof GlobalConfig | 
     api_leaks: owned('porch_pirate', 'postleaks', 'swaggerspy'),
     domain_security: owned('spoofcheck'),
     github_analysis: owned('uses_tools', 'gato', 'github_orgs'),
+    dork_engine: owned(
+      'enabled',
+      'free_cascade',
+      'scrape_fallback',
+      'max_queries_per_scan',
+      'providers',
+      'consolidate',
+      'cache_ttl_hours',
+      'use_proxy_for_scrape',
+      'searxng_url',
+      'xnldorker_sources',
+    ),
   },
   amass_intel_discovery: owned('use_amass_config'),
   baddns: owned(),
@@ -121,6 +133,7 @@ export const FORM_OWNED_KEYS: Readonly<Record<SectionKey | keyof GlobalConfig | 
     mailbox_verification: owned('enabled', 'timeout', 'max_candidates', 'delay_ms', 'http_url'),
   },
   screenshot: owned(),
+  performance_benchmark: owned('max_urls', 'timeout'),
   fetch_url: owned(
     'uses_tools', 'remove_duplicate_endpoints', 'duplicate_fields', 'enable_http_crawl',
     'gf_patterns', 'ignore_file_extensions', 'threads',
@@ -144,7 +157,7 @@ export const FORM_OWNED_KEYS: Readonly<Record<SectionKey | keyof GlobalConfig | 
   vigolium_analysis: owned('run_vigolium_analysis', ...VIGOLIUM_STAGE),
   vulnerability_scan: {
     ...owned(
-      'run_nuclei', 'run_dalfox', 'run_crlfuzz', 'run_s3scanner', 'run_acunetix', 'run_wpscan',
+      'run_nuclei', 'run_dalfox', 'run_loxs', 'run_crlfuzz', 'run_s3scanner', 'run_acunetix', 'run_wpscan',
       'run_wptaint_scan', 'run_smugglex', 'run_second_order', 'run_nuclei_dast', 'run_vigolium',
       'run_semgrep', 'run_post_scan_processing', 'concurrency', 'rate_limit', 'retries', 'intensity', 'fetch_gpt_report',
       'enable_http_crawl', 'wpscan_enumeration', 'wpscan_detection_mode',
@@ -163,9 +176,21 @@ export const FORM_OWNED_KEYS: Readonly<Record<SectionKey | keyof GlobalConfig | 
       'blind_xss_server', 'user_agent', 'timeout', 'delay', 'threads',
       ...DALFOX_LEGACY_KEYS.map((key) => key.toUpperCase()),
     ),
+    loxs: owned(
+      'scan_lfi', 'scan_or', 'scan_sqli', 'scan_xss', 'scan_crlf',
+      'threads', 'timeout', 'sqli_threshold', 'cookie', 'lfi_success_criteria', 'payloads',
+    ),
     s3scanner: owned('threads', 'providers'),
     cpanel_scanner: owned('run_cpanel2shell', 'cpanel_user_wordlist', 'proxy_type'),
     react_scanner: owned('run_react2shell'),
+    php_scanner: owned('run_php2shell'),
+    node_scanner: owned('run_node2shell'),
+    django_scanner: owned('run_django4shell'),
+    log4shell_scanner: owned('run_log4shell'),
+    spring_scanner: owned('run_spring4shell'),
+    text_scanner: owned('run_text4shell'),
+    java_scanner: owned('run_java4shell'),
+    shellshock_scanner: owned('run_shellshock'),
     vigolium: owned(
       ...VIGOLIUM_STAGE, 'run_phase_a', 'run_phase_b', 'scope_origin', 'skip_spidering',
     ),
@@ -240,6 +265,25 @@ function dalfoxYaml(d: DalfoxConfig): YamlMapping {
   };
 }
 
+function loxsYaml(c: LoxsConfig): YamlMapping {
+  const payloads = Object.fromEntries(
+    Object.entries(c.payloads).filter(([, v]) => v),
+  );
+  return {
+    scan_lfi: c.scan_lfi,
+    scan_or: c.scan_or,
+    scan_sqli: c.scan_sqli,
+    scan_xss: c.scan_xss,
+    scan_crlf: c.scan_crlf,
+    threads: c.threads,
+    timeout: c.timeout,
+    sqli_threshold: c.sqli_threshold,
+    ...(c.cookie ? { cookie: c.cookie } : {}),
+    lfi_success_criteria: c.lfi_success_criteria,
+    ...(Object.keys(payloads).length ? { payloads } : {}),
+  };
+}
+
 function s3scannerYaml(c: S3ScannerConfig): YamlMapping {
   return { ...(c.threads > 0 ? { threads: c.threads } : {}), providers: c.providers };
 }
@@ -289,6 +333,13 @@ export function serialiseConfigToYaml(config: EngineConfig, leftovers: Leftovers
       dorks: c.dorks,
       ...(customDorks.length > 0 ? { custom_dorks: customDorks } : {}),
       ...(c.dork_engines.length > 0 ? { dork_engines: c.dork_engines } : {}),
+      dork_engine: {
+        enabled: c.dork_engine_enabled,
+        free_cascade: c.dork_engine_free_cascade,
+        scrape_fallback: true,
+        max_queries_per_scan: c.dork_engine_max_queries,
+        providers: ['serper', 'serpapi', 'brave', 'google_cse', 'searxng', 'xnldorker'],
+      },
       documents_limit: c.documents_limit,
       emailfinder: c.emailfinder,
       // whatbreach: nested dict when download enabled, plain boolean otherwise
@@ -383,6 +434,11 @@ export function serialiseConfigToYaml(config: EngineConfig, leftovers: Leftovers
 
   if (config.screenshot.enabled) writeSection('screenshot', {});
 
+  if (config.performance_benchmark.enabled) {
+    const c = config.performance_benchmark.config;
+    writeSection('performance_benchmark', { max_urls: c.max_urls, timeout: c.timeout });
+  }
+
   // ── Tier 3+4 ────────────────────────────────────────────────────────────
   if (config.fetch_url.enabled) {
     const c = config.fetch_url.config;
@@ -454,7 +510,7 @@ export function serialiseConfigToYaml(config: EngineConfig, leftovers: Leftovers
   if (config.vulnerability_scan.enabled) {
     const c = config.vulnerability_scan.config;
     const s: Record<string, unknown> = {
-      run_nuclei: c.run_nuclei, run_dalfox: c.run_dalfox, run_crlfuzz: c.run_crlfuzz,
+      run_nuclei: c.run_nuclei, run_dalfox: c.run_dalfox, run_loxs: c.run_loxs, run_crlfuzz: c.run_crlfuzz,
       run_s3scanner: c.run_s3scanner, run_acunetix: c.run_acunetix, run_wpscan: c.run_wpscan,
       run_wptaint_scan: c.run_wptaint_scan, run_smugglex: c.run_smugglex,
       run_second_order: c.run_second_order, run_nuclei_dast: c.run_nuclei_dast,
@@ -470,8 +526,17 @@ export function serialiseConfigToYaml(config: EngineConfig, leftovers: Leftovers
     }
     if (c.run_nuclei) s.nuclei = nucleiYaml(c.nuclei);
     if (c.run_dalfox) s.dalfox = dalfoxYaml(c.dalfox);
+    if (c.run_loxs) s.loxs = loxsYaml(c.loxs);
     if (c.run_s3scanner) s.s3scanner = s3scannerYaml(c.s3scanner);
     s.react_scanner = { run_react2shell: c.run_react2shell };
+    s.php_scanner = { run_php2shell: c.run_php2shell };
+    s.node_scanner = { run_node2shell: c.run_node2shell };
+    s.django_scanner = { run_django4shell: c.run_django4shell };
+    s.log4shell_scanner = { run_log4shell: c.run_log4shell };
+    s.spring_scanner = { run_spring4shell: c.run_spring4shell };
+    s.text_scanner = { run_text4shell: c.run_text4shell };
+    s.java_scanner = { run_java4shell: c.run_java4shell };
+    s.shellshock_scanner = { run_shellshock: c.run_shellshock };
     s.cpanel_scanner = { run_cpanel2shell: c.cpanel_scanner.run_cpanel2shell, cpanel_user_wordlist: c.cpanel_scanner.cpanel_user_wordlist, proxy_type: c.cpanel_scanner.proxy_type };
     if (c.run_vigolium) s.vigolium = { strategy: c.vigolium.strategy, concurrency: c.vigolium.concurrency, rate_limit: c.vigolium.rate_limit, timeout: c.vigolium.timeout, run_phase_a: c.vigolium.run_phase_a, run_phase_b: c.vigolium.run_phase_b, scope_origin: c.vigolium.scope_origin, skip_spidering: c.vigolium.skip_spidering };
     // Tier-2 live-subdomain submission — independent of run_acunetix (Tier 6).
@@ -521,6 +586,29 @@ function spiderfootIntensity(value: unknown): SpiderfootConfig['intensity'] {
   return 'normal';
 }
 
+function parseLoxs(r: YamlMapping): LoxsConfig {
+  const d = DEFAULT_LOXS_CONFIG;
+  const payloads = asMapping(r.payloads);
+  return {
+    scan_lfi: (r.scan_lfi as boolean) ?? d.scan_lfi,
+    scan_or: (r.scan_or as boolean) ?? d.scan_or,
+    scan_sqli: (r.scan_sqli as boolean) ?? d.scan_sqli,
+    scan_xss: (r.scan_xss as boolean) ?? d.scan_xss,
+    scan_crlf: (r.scan_crlf as boolean) ?? d.scan_crlf,
+    threads: (r.threads as number) ?? d.threads,
+    timeout: (r.timeout as number) ?? d.timeout,
+    sqli_threshold: (r.sqli_threshold as number) ?? d.sqli_threshold,
+    cookie: (r.cookie as string) ?? d.cookie,
+    lfi_success_criteria: (r.lfi_success_criteria as string) ?? d.lfi_success_criteria,
+    payloads: {
+      lfi: (payloads.lfi as string) ?? d.payloads.lfi,
+      or: (payloads.or as string) ?? d.payloads.or,
+      sqli: (payloads.sqli as string) ?? d.payloads.sqli,
+      xss: (payloads.xss as string) ?? d.payloads.xss,
+    },
+  };
+}
+
 function parseDalfox(r: YamlMapping): DalfoxConfig {
   const d = DEFAULT_DALFOX_CONFIG;
   const legacy = (key: typeof DALFOX_LEGACY_KEYS[number]): unknown => r[key] ?? r[key.toUpperCase()];
@@ -552,6 +640,7 @@ function osintToolSettings(r: YamlMapping): OsintToolSettings {
   const def = DEFAULT_ENGINE_CONFIG.osint.config;
   const apiLeaks = asMapping(r.api_leaks);
   const github = asMapping(r.github_analysis);
+  const dorkEngine = asMapping(r.dork_engine);
   // The backend runs GitHub analysis for any non-empty github_analysis mapping.
   const githubOn = Object.keys(github).length > 0;
   return {
@@ -559,6 +648,9 @@ function osintToolSettings(r: YamlMapping): OsintToolSettings {
     custom_dorks: asList(r.custom_dorks).filter(isString),
     custom_dork_rules: asList(r.custom_dorks).filter(isMapping),
     dork_engines: asList(r.dork_engines).filter(isString),
+    dork_engine_enabled: (dorkEngine.enabled as boolean) ?? def.dork_engine_enabled,
+    dork_engine_max_queries: Number(dorkEngine.max_queries_per_scan ?? def.dork_engine_max_queries) || def.dork_engine_max_queries,
+    dork_engine_free_cascade: (dorkEngine.free_cascade as boolean) ?? def.dork_engine_free_cascade,
     emailfinder: (r.emailfinder as boolean) ?? true,
     microsoft_recon: Boolean(r.microsoft_recon),
     misconfig: Boolean(r.misconfig),
@@ -745,6 +837,11 @@ function parseYamlToConfig(yamlStr: string): EngineConfig {
 
     screenshot: { enabled: 'screenshot' in raw && raw.screenshot !== null, config: {} },
 
+    performance_benchmark: section('performance_benchmark', (r) => ({
+      max_urls: (r.max_urls as number) ?? def.performance_benchmark.config.max_urls,
+      timeout: (r.timeout as number) ?? def.performance_benchmark.config.timeout,
+    }), def.performance_benchmark.config) as EngineConfig['performance_benchmark'],
+
     fetch_url: section('fetch_url', (r) => ({
       uses_tools: (r.uses_tools as string[]) ?? def.fetch_url.config.uses_tools,
       remove_duplicate_endpoints: (r.remove_duplicate_endpoints as boolean) ?? true,
@@ -848,6 +945,7 @@ function parseYamlToConfig(yamlStr: string): EngineConfig {
       return {
         run_nuclei: (r.run_nuclei as boolean) ?? true,
         run_dalfox: (r.run_dalfox as boolean) ?? false,
+        run_loxs: (r.run_loxs as boolean) ?? false,
         run_crlfuzz: (r.run_crlfuzz as boolean) ?? false,
         run_s3scanner: (r.run_s3scanner as boolean) ?? true,
         run_acunetix: (r.run_acunetix as boolean) ?? true,
@@ -859,6 +957,14 @@ function parseYamlToConfig(yamlStr: string): EngineConfig {
         run_vigolium: (r.run_vigolium as boolean) ?? true,
         run_semgrep: (r.run_semgrep as boolean) ?? (asMapping(raw.leaks_and_secrets).run_semgrep as boolean) ?? true,
         run_react2shell: (asMapping(r.react_scanner).run_react2shell as boolean) ?? true,
+        run_php2shell: (asMapping(r.php_scanner).run_php2shell as boolean) ?? true,
+        run_node2shell: (asMapping(r.node_scanner).run_node2shell as boolean) ?? true,
+        run_django4shell: (asMapping(r.django_scanner).run_django4shell as boolean) ?? true,
+        run_log4shell: (asMapping(r.log4shell_scanner).run_log4shell as boolean) ?? true,
+        run_spring4shell: (asMapping(r.spring_scanner).run_spring4shell as boolean) ?? true,
+        run_text4shell: (asMapping(r.text_scanner).run_text4shell as boolean) ?? true,
+        run_java4shell: (asMapping(r.java_scanner).run_java4shell as boolean) ?? true,
+        run_shellshock: (asMapping(r.shellshock_scanner).run_shellshock as boolean) ?? true,
         run_post_scan_processing: (r.run_post_scan_processing as boolean) ?? true,
         // The scan tasks fall back to the engine-wide values for these.
         concurrency: (r.concurrency as number) ?? global.threads,
@@ -887,6 +993,7 @@ function parseYamlToConfig(yamlStr: string): EngineConfig {
           max_templates_per_batch: n.max_templates_per_batch ?? 100,
         },
         dalfox: parseDalfox(asMapping(r.dalfox)),
+        loxs: parseLoxs(asMapping(r.loxs)),
         s3scanner: {
           threads: (asMapping(r.s3scanner).threads as number) ?? 0,
           providers: (asMapping(r.s3scanner).providers as string[]) ?? [...S3SCANNER_DEFAULT_PROVIDERS],

@@ -1,0 +1,4 @@
+https://example-dork.local/secret
+[ Bing ] https://example-dork.local/api
+https://evil.example/noise
+not-a-url

@@ -82,7 +82,7 @@ from api.views.targets import (
     AddTarget, UpdateTarget, ListTargetsDatatableViewSet, AddManualSubdomain,
     DeleteSubdomain, ToggleSubdomainImportantStatus, QueryInterestingSubdomains,
     ParameterSummaryView, SecretLeakViewSet, EmailBreachViewSet, CheckEmailBreach,
-    ScreenshotViewSet, DirectoryViewSet,
+    ScreenshotViewSet, PerformanceBenchmarkViewSet, DirectoryViewSet,
     ListOrganizations, CreateOrganization, UpdateOrganization, ListTargetsInOrganization,
     ListTargetsWithoutOrganization,
 )
@@ -97,7 +97,7 @@ from api.views.endpoints import (
 from api.views.vulns import (
     VulnerabilityPagination, VulnerabilityViewSet, ExposurePagination, ExposureViewSet,
     CVEDetails, GenerateCveDescription, FetchMostCommonVulnerability, FetchMostVulnerable, DeleteVulnerability,
-    VulnerabilityReport,
+    ClearAcceptedRiskVulnerabilities, VulnerabilityReport,
 )
 from api.views.recon import (
     OsintStagingViewSet, MonitoringDiscoveryViewSet, WafDetector, AddReconNote,

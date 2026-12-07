@@ -19,18 +19,22 @@ class TestRunParamDiscoveryActivityStatus(TestCase):
         """Call run_param_discovery_activity with mocked internals."""
         from reNgine.temporal_activities import run_param_discovery_activity
 
-        mock_endpoint_qs = MagicMock()
-        mock_endpoint_qs.values_list.return_value.first.return_value = url_to_derive
+        mock_domain = None
+        if url_to_derive:
+            mock_domain = MagicMock()
+            mock_domain.name = 'example.com'
 
         with patch('temporalio.activity.logger'), \
              patch('temporalio.activity.info', return_value=MagicMock(activity_id='act-1')), \
-             patch('startScan.models.EndPoint.objects') as mock_ep, \
              patch('targetApp.models.Domain.objects') as mock_dom, \
+             patch(
+                 'reNgine.common_func.resolve_target_http_url',
+                 return_value=url_to_derive,
+             ), \
              patch('reNgine.temporal.activities.enumeration._run_task') as mock_run_task, \
              patch('reNgine.temporal.activities.enumeration.TemporalTaskProxy') as mock_proxy_cls:
 
-            mock_ep.filter.return_value = mock_endpoint_qs
-            mock_dom.filter.return_value.first.return_value = None
+            mock_dom.filter.return_value.first.return_value = mock_domain
 
             mock_proxy = MagicMock()
             mock_proxy_cls.return_value = mock_proxy

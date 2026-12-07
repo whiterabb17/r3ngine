@@ -1,5 +1,6 @@
 import logging
 import re
+import shlex
 import requests
 
 from startScan.models import Dork, Subdomain
@@ -94,7 +95,17 @@ _SWAGGERSPY_DIR = '/usr/src/github/SwaggerSpy'
 
 def _get_proxy() -> str | None:
     proxy_obj = Proxy.objects.first()
-    return get_random_proxy() if proxy_obj and proxy_obj.use_proxy else None
+    proxy = get_random_proxy() if proxy_obj and proxy_obj.use_proxy else None
+    return proxy or None
+
+
+def _cmd_str(parts: list[str]) -> str:
+    """Build a shell command string for run_command + ProxychainsWrapper.
+
+    Never prefix bare ``proxychains4 -q`` — that hits the image default
+    socks4 127.0.0.1:9050 and raises Connection refused.
+    """
+    return ' '.join(shlex.quote(part) for part in parts)
 
 
 def _pp_is_secret_line(line: str) -> bool:
@@ -119,13 +130,11 @@ def run_porch_pirate(self, host: str, scan_history, results_dir: str) -> None:
     Retries up to 2 times on non-zero exit (e.g. transient connection errors).
     """
     proxy = _get_proxy()
-    cmd = ['porch-pirate', '-s', host, '-l', '25', '--dump']
-    if proxy:
-        cmd = ['proxychains4', '-q'] + cmd
+    cmd = _cmd_str(['porch-pirate', '-s', host, '-l', '25', '--dump'])
 
     logger.info("porch-pirate starting for %s", host)
 
-    return_code, output = run_command(cmd, cwd=results_dir)
+    return_code, output = run_command(cmd, cwd=results_dir, proxy=proxy)
     for attempt in range(1, 3):
         if return_code == 0:
             break
@@ -133,7 +142,7 @@ def run_porch_pirate(self, host: str, scan_history, results_dir: str) -> None:
             "porch-pirate exited with code %s for %s — retry %d/2",
             return_code, host, attempt,
         )
-        return_code, output = run_command(cmd, cwd=results_dir)
+        return_code, output = run_command(cmd, cwd=results_dir, proxy=proxy)
 
     if return_code != 0:
         logger.error(
@@ -194,12 +203,10 @@ def run_postleaks(self, host: str, scan_history, results_dir: str) -> None:
     """
     proxy = _get_proxy()
     # Binary installed as 'postleaksNg' (capital N and G), not 'postleakng'
-    cmd = ['postleaksNg', '-k', host, '--output', results_dir, '-t', '10']
-    if proxy:
-        cmd = ['proxychains4', '-q'] + cmd
+    cmd = _cmd_str(['postleaksNg', '-k', host, '--output', results_dir, '-t', '10'])
 
     logger.info("postleaksNg starting for %s", host)
-    return_code, output = run_command(cmd, cwd=results_dir)
+    return_code, output = run_command(cmd, cwd=results_dir, proxy=proxy)
     for attempt in range(1, 3):
         if return_code == 0:
             break
@@ -207,7 +214,7 @@ def run_postleaks(self, host: str, scan_history, results_dir: str) -> None:
             "postleaksNg exited with code %s for %s — retry %d/2",
             return_code, host, attempt,
         )
-        return_code, output = run_command(cmd, cwd=results_dir)
+        return_code, output = run_command(cmd, cwd=results_dir, proxy=proxy)
 
     if return_code != 0:
         logger.error(
@@ -243,12 +250,10 @@ def run_swaggerspy_internet(self, host: str, scan_history, results_dir: str) -> 
     Must be executed from its own directory so relative imports resolve correctly.
     """
     proxy = _get_proxy()
-    cmd = [_SWAGGERSPY_PYTHON, 'swaggerspy.py', host]
-    if proxy:
-        cmd = ['proxychains4', '-q'] + cmd
+    cmd = _cmd_str([_SWAGGERSPY_PYTHON, 'swaggerspy.py', host])
 
     logger.info("SwaggerSpy (internet) starting for %s", host)
-    return_code, output = run_command(cmd, cwd=_SWAGGERSPY_DIR)
+    return_code, output = run_command(cmd, cwd=_SWAGGERSPY_DIR, proxy=proxy)
 
     for line in output.splitlines():
         url = line.strip()

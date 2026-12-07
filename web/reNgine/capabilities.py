@@ -77,6 +77,11 @@ _PIPELINE_TOOLS: dict[str, dict[str, Any]] = {
         'asset_kinds': [ASSET_ENDPOINT, ASSET_URL, ASSET_SUBDOMAIN],
         'risk': RISK_VULN,
     },
+    'loxs_scan': {
+        'title': 'Loxs Multi-Vuln Scan',
+        'asset_kinds': [ASSET_ENDPOINT, ASSET_URL, ASSET_SUBDOMAIN],
+        'risk': RISK_VULN,
+    },
     'secret_scanning': {
         'title': 'Secret Scanning',
         'asset_kinds': [ASSET_SUBDOMAIN, ASSET_ENDPOINT, ASSET_URL],

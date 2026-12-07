@@ -27,6 +27,7 @@ _TASK_TITLES = {
     'fetch_url':                  'URL Fetching',
     'http_crawl_bridge':          'HTTP Crawl Bridge',
     'screenshot':                 'Screenshot Capture',
+    'performance_benchmark':      'Performance Benchmark (Lighthouse)',
     'param_discovery':            'Parameter Discovery (CPDE)',
     'web_api_discovery':          'Web API Discovery',
     # Tier 4
@@ -41,12 +42,21 @@ _TASK_TITLES = {
     'nuclei_scan':                'Nuclei Vulnerability Scan',
     'crlfuzz_scan':               'CRLF Injection Scan',
     'dalfox_xss_scan':            'Dalfox XSS Scan',
+    'loxs_scan':                  'Loxs Multi-Vuln Scan',
     's3scanner':                  'S3 Bucket Scanner',
     'acunetix_scan':              'Acunetix Web Scan',
     'wpscan_scan':                'WPScan',
     'vigolium_scan':              'Vigolium Vulnerability Scan',
     'cpanel_scan':                'cPanel Scanner',
     'react2shell_scan':           'React2Shell Scanner',
+    'php2shell_scan':             'PHP2Shell Scanner',
+    'node2shell_scan':            'Node2Shell Scanner',
+    'django4shell_scan':          'Django4Shell Scanner',
+    'log4shell_scan':             'Log4Shell Scanner',
+    'spring4shell_scan':          'Spring4Shell Scanner',
+    'text4shell_scan':            'Text4Shell Scanner',
+    'java4shell_scan':            'Java4Shell Scanner',
+    'shellshock_scan':            'Shellshock Scanner',
     'waf_bypass':                 'WAF Bypass',
 
     # Tier 7 (always present)
@@ -79,6 +89,7 @@ _TASK_TIER = {
     'fetch_url':             3,
     'http_crawl_bridge':     3,
     'screenshot':            3,
+    'performance_benchmark': 3,
     'param_discovery':       3,
     'web_api_discovery':     3,
     'dir_file_fuzz':         4,
@@ -91,6 +102,7 @@ _TASK_TIER = {
     'nuclei_scan':           6,
     'crlfuzz_scan':          6,
     'dalfox_xss_scan':       6,
+    'loxs_scan':             6,
     's3scanner':             6,
     'acunetix_scan':         6,
     'target_dedup':          2,
@@ -99,6 +111,14 @@ _TASK_TIER = {
     'vigolium_scan':         6,
     'cpanel_scan':           6,
     'react2shell_scan':      6,
+    'php2shell_scan':        6,
+    'node2shell_scan':       6,
+    'django4shell_scan':     6,
+    'log4shell_scan':        6,
+    'spring4shell_scan':     6,
+    'text4shell_scan':       6,
+    'java4shell_scan':       6,
+    'shellshock_scan':       6,
     'waf_bypass':            6,
 
     # Runtime-only tasks: never part of the planned list, but their activity rows
@@ -143,7 +163,7 @@ _TIER1_TO_5 = [
     'dns_security', 'osint', 'spiderfoot_scan', 'baddns',
     'vigolium_harvest',
     'http_crawl', 'port_scan', 'vigolium_discovery',
-    'fetch_url', 'screenshot', 'param_discovery',
+    'fetch_url', 'screenshot', 'performance_benchmark', 'param_discovery',
     'http_crawl_bridge',
     'dir_file_fuzz', 'post_crawl_osint',
     'web_api_discovery', 'waf_detection', 'secret_scanning',
@@ -201,6 +221,7 @@ RETRYABLE_TASK_NAMES = frozenset({
     'vigolium_scan',
     'fetch_url',
     'screenshot',
+    'performance_benchmark',
     'web_api_discovery',
     'param_discovery',
     'dir_file_fuzz',
@@ -211,6 +232,7 @@ RETRYABLE_TASK_NAMES = frozenset({
     # Nuclei-only retry (NucleiPlanner + parse) — not the full vulnerability_scan chain.
     'nuclei_scan',
     'dalfox_xss_scan',
+    'loxs_scan',
     'waf_bypass',
     'post_crawl_osint',
     'http_crawl_bridge',
@@ -357,6 +379,7 @@ def build_scan_task_plan(tasks: list, yaml_configuration: dict, is_subscan: bool
             ('run_nuclei',    True,  'nuclei_scan'),
             ('run_crlfuzz',   False, 'crlfuzz_scan'),
             ('run_dalfox',    False, 'dalfox_xss_scan'),
+            ('run_loxs',      False, 'loxs_scan'),
             ('run_s3scanner', True,  's3scanner'),
             ('run_acunetix',  False, 'acunetix_scan'),
             ('run_wpscan',    True,  'wpscan_scan'),
@@ -371,6 +394,30 @@ def build_scan_task_plan(tasks: list, yaml_configuration: dict, is_subscan: bool
         react_cfg = vuln_cfg.get('react_scanner') or {}
         if react_cfg.get('run_react2shell', True):
             add('react2shell_scan')
+        php_cfg = vuln_cfg.get('php_scanner') or {}
+        if php_cfg.get('run_php2shell', True):
+            add('php2shell_scan')
+        node_cfg = vuln_cfg.get('node_scanner') or {}
+        if node_cfg.get('run_node2shell', True):
+            add('node2shell_scan')
+        django_cfg = vuln_cfg.get('django_scanner') or {}
+        if django_cfg.get('run_django4shell', True):
+            add('django4shell_scan')
+        log4shell_cfg = vuln_cfg.get('log4shell_scanner') or {}
+        if log4shell_cfg.get('run_log4shell', True):
+            add('log4shell_scan')
+        spring_cfg = vuln_cfg.get('spring_scanner') or {}
+        if spring_cfg.get('run_spring4shell', True):
+            add('spring4shell_scan')
+        text_cfg = vuln_cfg.get('text_scanner') or {}
+        if text_cfg.get('run_text4shell', True):
+            add('text4shell_scan')
+        java_cfg = vuln_cfg.get('java_scanner') or {}
+        if java_cfg.get('run_java4shell', True):
+            add('java4shell_scan')
+        shellshock_cfg = vuln_cfg.get('shellshock_scanner') or {}
+        if shellshock_cfg.get('run_shellshock', True):
+            add('shellshock_scan')
 
     # Tier 7 — always run finalisation regardless of which tiers ran
     add('correlate_vulnerabilities')
