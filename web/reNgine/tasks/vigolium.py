@@ -110,12 +110,18 @@ def parse_vigolium_finding(task_instance, finding_data, subdomain):
     severity_str = (finding_data.get('severity') or 'info').lower()
     severity_num = NUCLEI_SEVERITY_MAP.get(severity_str, 0)
 
-    # matched_at is a list; use first entry, fall back to url field
+    # matched_at is a list; use first entry, fall back to url field, then host.
+    # Resolve lazily so we do not hit the DB when matched_at/url already exist.
     matched_at = finding_data.get('matched_at') or []
-    http_url = matched_at[0] if matched_at else finding_data.get(
-        'url',
-        resolve_target_http_url(subdomain.name, subdomain=subdomain) or f"https://{subdomain.name}",
-    )
+    if matched_at:
+        http_url = matched_at[0]
+    else:
+        http_url = finding_data.get('url')
+        if not http_url:
+            http_url = (
+                resolve_target_http_url(subdomain.name, subdomain=subdomain)
+                or f"https://{subdomain.name}"
+            )
 
     tags = finding_data.get('tags') or []
     if isinstance(tags, str):

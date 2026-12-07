@@ -1221,9 +1221,13 @@ class NucleiPlannerWorkflow:
         # Stage 2: each tool is isolated so one failure does not skip the rest.
         # The activity already wrote FAILED_TASK via _run_task; we log and continue
         # so MarkVulnerabilityScanCompleteActivity still runs below.
-        async def _stage2_activity(activity_name: str, *args, **kwargs) -> None:
+        # retry_policy must be an explicit keyword on execute_activity (not only
+        # buried in **kwargs) so the static WorkflowRetryPolicyTest can see it.
+        async def _stage2_activity(activity_name: str, *args, retry_policy=None, **kwargs) -> None:
             try:
-                await workflow.execute_activity(activity_name, *args, **kwargs)
+                await workflow.execute_activity(
+                    activity_name, *args, retry_policy=retry_policy, **kwargs
+                )
             except Exception as _stage2_exc:
                 workflow.logger.error(
                     "NucleiPlannerWorkflow Stage 2 %s failed for scan_id=%s (non-fatal): %s",

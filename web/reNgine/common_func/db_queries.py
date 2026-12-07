@@ -315,6 +315,42 @@ def _format_resolved_target_url(url, trailing_slash=False, base_only=False):
 	return url
 
 
+def _coerce_db_id(value):
+	"""Return a real positive int PK, or None for mocks/lists/garbage."""
+	if isinstance(value, bool) or value is None:
+		return None
+	if isinstance(value, int):
+		return value if value > 0 else None
+	if isinstance(value, str):
+		text = value.strip()
+		if text.isdigit():
+			parsed = int(text)
+			return parsed if parsed > 0 else None
+	return None
+
+
+def _coerce_host_str(value):
+	"""Return a stripped hostname string, or '' for non-strings (e.g. MagicMock)."""
+	if not isinstance(value, str):
+		return ''
+	return value.strip()
+
+
+def _coerce_url_str(value):
+	"""Return a stripped URL string, or '' for non-strings."""
+	if not isinstance(value, str):
+		return ''
+	return value.strip()
+
+
+def _url_hostname_matches(url, host):
+	"""True when url has no comparable host, or its hostname equals host."""
+	if not host:
+		return True
+	hostname = (urlparse(url).hostname or '').lower()
+	return bool(hostname) and hostname == host.lower()
+
+
 def resolve_target_http_url(
 		host_name=None,
 		*,
@@ -334,6 +370,9 @@ def resolve_target_http_url(
 	Alive endpoint evidence wins over stored URLs so stale ``https://`` values
 	do not override a crawl that proved the host is HTTP-only.
 
+	Stored fallback URLs whose hostname does not match ``host`` are ignored
+	(e.g. a subdomain row that incorrectly inherited the apex http_url).
+
 	Args:
 		host_name (str|None): Hostname to synthesize when needed.
 		preferred_url (str|None): Caller-provided URL (ctx/tool override).
@@ -347,15 +386,15 @@ def resolve_target_http_url(
 	"""
 	ctx = ctx or {}
 	host = (
-		(host_name or '').strip()
-		or (getattr(subdomain, 'name', None) or '').strip()
-		or (ctx.get('subdomain_name') or '').strip()
+		_coerce_host_str(host_name)
+		or _coerce_host_str(getattr(subdomain, 'name', None) if subdomain is not None else None)
+		or _coerce_host_str(ctx.get('subdomain_name'))
 	)
 
-	scan_history_id = scan_id or ctx.get('scan_history_id')
+	scan_history_id = _coerce_db_id(scan_id) or _coerce_db_id(ctx.get('scan_history_id'))
 	subdomain_id = (
-		getattr(subdomain, 'id', None)
-		or ctx.get('subdomain_id')
+		_coerce_db_id(getattr(subdomain, 'id', None) if subdomain is not None else None)
+		or _coerce_db_id(ctx.get('subdomain_id'))
 	)
 
 	def _stored_fallback():
@@ -364,9 +403,12 @@ def resolve_target_http_url(
 			getattr(subdomain, 'http_url', None) if subdomain is not None else None,
 			ctx.get('subdomain_http_url'),
 		):
-			url = (raw or '').strip()
-			if url and '://' in url:
-				return _format_resolved_target_url(url, trailing_slash=trailing_slash)
+			url = _coerce_url_str(raw)
+			if not (url and '://' in url):
+				continue
+			if not _url_hostname_matches(url, host):
+				continue
+			return _format_resolved_target_url(url, trailing_slash=trailing_slash)
 		return None
 
 	# Endpoint evidence must be scan- or subdomain-scoped. Hostname-only callers
@@ -400,6 +442,8 @@ def resolve_target_http_url(
 	host_lower = host.lower() if host else ''
 
 	for url in alive_urls:
+		if not isinstance(url, str):
+			continue
 		parsed = urlparse(url)
 		if not parsed.scheme or not parsed.netloc:
 			continue

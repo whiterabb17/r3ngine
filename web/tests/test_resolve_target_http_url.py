@@ -61,6 +61,18 @@ class ResolveTargetHttpUrlTests(TestCase):
 		)
 		self.assertEqual(result, 'http://app.scheme-test.example.com')
 
+	def test_ignores_mismatched_stored_http_url(self):
+		"""Apex/wrong-host http_url on a subdomain row must not win over the hostname."""
+		self.subdomain.http_url = 'https://scheme-test.example.com'
+		self.subdomain.save(update_fields=['http_url'])
+		result = resolve_target_http_url(
+			'app.scheme-test.example.com',
+			preferred_url='https://scheme-test.example.com',
+			subdomain=self.subdomain,
+			scan_id=self.scan.id,
+		)
+		self.assertEqual(result, 'https://app.scheme-test.example.com')
+
 	def test_http_only_alive_endpoints_use_http(self):
 		self._endpoint('http://app.scheme-test.example.com/', http_status=200)
 		self._endpoint('http://app.scheme-test.example.com/admin', http_status=200)
